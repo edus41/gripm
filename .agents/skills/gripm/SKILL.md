@@ -1,81 +1,61 @@
 ---
 name: gripm
-description: Gripm skill for agile management and Backlog.md. Guides AI agents and LLMs (Antigravity, Cursor, Claude Code) to query, pick, update, plan, and complete backlog tasks using the MCP server or native Markdown files.
+description: Gripm skill for agile management and Backlog.md. Guides AI agents and LLMs (Antigravity, Cursor, Claude Code) to query, pick, update, verify, and complete backlog tasks using the agent-first JSON CLI or slim MCP server.
 ---
 
 # Gripm Agent Skill
 
-This skill instructs AI agents and LLMs to interact with **gripm** (*"grip-em"*), the local agile cockpit and execution engine compatible with the **Backlog.md** standard.
+This skill instructs AI agents and LLMs to interact with **gripm** (*"grip-em"*), the local-first agile cockpit and execution engine compatible with the **Backlog.md** standard.
 
 ---
 
-## 1. MCP Server Configuration
+## 1. CLI-First Workflow (Lowest Token Overhead)
 
-Gripm includes a standalone MCP server over `stdio` (`bin/gripm-mcp.js`). To integrate it with Antigravity, Cursor, or Claude Code:
+When you have terminal access, prefer compact `--json` CLI subcommands (~200 tokens per call, deterministic `0` / `1` exit codes):
 
-### Option A: Via npm run (Recommended in this repository)
-```json
-{
-  "mcpServers": {
-    "gripm": {
-      "command": "npm",
-      "args": ["run", "mcp"]
-    }
-  }
-}
-```
+- `gripm next [--status draft|doing|review] [--priority ...] [--limit N] --json` - Pick highest-priority actionable tasks.
+- `gripm task <ID> --json` - Read full task details and acceptance criteria.
+- `gripm task update <ID> [--status ...] [--priority ...] [--claim <agent>] [--check-ac <index>] --json` - Atomically update a task via `BacklogService`.
+- `gripm evidence <ID> --json` - Collect task review evidence (git diff, ACs, cached gates, health).
+- `gripm evidence --base main --json` / `gripm evidence --diff --json` - Taskless diff evidence (works even when `backlog/tasks/` does not exist).
+- `gripm check <ID> [--ac <index>] [--auto-check] --json` - Run declarative executable AC checks.
+- `gripm add "<title>"`, `gripm audit --json`, `gripm archive --dry-run`, `gripm export --check`.
 
-### Option B: Via global binary (installed with `npm install -g @gripm/board`)
-```json
-{
-  "mcpServers": {
-    "gripm": {
-      "command": "gripm-mcp",
-      "args": ["--repo", "/path/to/your/project"]
-    }
-  }
-}
-```
+---
 
-### Option C: Via direct npx
+## 2. Slim MCP Server (6 Default Tools + Full Opt-in)
+
+Gripm ships a standalone MCP server over `stdio` (`bin/gripm-mcp.js`). It defaults to **slim mode (6 tools)** to minimize context usage while remaining 100% backwards compatible with all 27 classic tool names via `tools/call`. Pass `--tools full` (or set `GRIPM_MCP_TOOLS=full`) to expose the full 27-tool catalog in `tools/list`.
+
+### Configuration Examples
+
 ```json
 {
   "mcpServers": {
     "gripm": {
       "command": "npx",
-      "args": ["-y", "-p", "@gripm/board", "gripm-mcp"]
+      "args": ["-y", "-p", "@gripm/board", "gripm-mcp", "--repo", "/path/to/your/project"]
     }
   }
 }
 ```
 
-The MCP server is included in the `@gripm/board` package. It exposes Board's backlog to agents over `stdio` and can run without opening the web UI; it is not a separate product/package. `gripm playbook sync` only syncs Playbook materials into a project - it does not install Gripm Playbook.
+### Default Slim Tools (`tools/list`)
 
----
-
-## 2. Available MCP Tools
-
-| Tool | Purpose | Key Parameters |
-| :--- | :--- | :--- |
-| **`gripm_list_projects`** | Lists registered projects in the cockpit. | None |
-| **`gripm_get_stats`** | Gets project health and progress metrics. | `projectId` |
-| **`gripm_list_tasks`** | Lists tasks in the active project. Supports compact token-efficient filtering and optional archived history. | `projectId`, `status`, `openOnly`, `includeArchived`, `search`, `priority`, `format` |
-| **`gripm_bulk_update_tasks`** | Batch updates tasks by IDs or prefix in a single atomic call. | `projectId`, `taskIds`, `updates` |
-| **`gripm_archive_tasks`** | Archives closed `done` (and optionally `dismissed`) tasks into `backlog/archive/<version>/`. | `projectId`, `version`, `includeDismissed`, `dryRun` |
-| **`gripm_list_releases`** | Inspects releases, changelog notes and associated items. | `projectId`, `version` |
-| **`gripm_get_task`** | Reads full task details and acceptance criteria. | `taskId` (e.g. `"DEV-001"`) |
-| **`gripm_create_task`** | Creates a new task in the backlog. | `title`, `description`, `type`, `priority`, `acceptanceCriteria` |
-| **`gripm_update_task`** | Updates status, plan, or ticks acceptance criteria (AC). | `taskId`, `status`, `toggleAcIndex`, `implementationPlan` |
-| **`gripm_export_backlog`** | Exports or refreshes the consolidated `BACKLOG.md` file. | `projectId` |
-| **`gripm_sync_backlog`** | Audits and reconciles out-of-sync tasks with acceptance criteria. | `projectId`, `autoFix` |
-| **`gripm_create_retro`** | Records a structured sprint retrospective in Markdown. | `projectId`, `sprintId`, `sprintName`, `date`, `author` |
-| **`gripm_list_retros`** | Lists recorded sprint retrospectives in `backlog/retros/`. | `projectId` |
-| **`gripm_get_repo_health`** | Returns static architecture and code health diagnostic (LOC budgets, suppressions, test framework, and TODOs). | `projectId`, `category`, `limit` |
+| Tool | Actions / Purpose |
+| :--- | :--- |
+| **`gripm_open_board`** | Opens the embedded interactive Kanban board inside MCP Apps (`aux_pane` / `global`). |
+| **`gripm_task`** | `list` \| `next` \| `get` \| `create` \| `update` \| `bulk_update` \| `archive` |
+| **`gripm_review`** | `evidence` \| `check_ac` \| `approve` \| `request_changes` \| `format_pr` \| `publish_pr` \| `import_github_issue` |
+| **`gripm_context`** | `domain` \| `health` \| `stats` \| `projects` |
+| **`gripm_release`** | `list` \| `sync` \| `export` |
+| **`gripm_retro`** | `list` \| `create` |
 
 ---
 
 ## 3. Agent Interaction Rules
-1. Dogfooding: Every code modification must be linked to a task in `backlog/tasks/`.
-2. Move task to `doing` before writing code.
-3. Check acceptance criteria step by step with `gripm_update_task`.
-4. Terminal development state is `ready` (never promote to `done` autonomously).
+
+1. Move a task to `doing` (with `actorId` / `--claim`) before modifying code in tracked mode.
+2. Verify acceptance criteria with executable checks before ticking `- [x]`.
+3. Development finishes at `review` -> QA certifies `ready`. Never promote a task to `done` without an actual production release deploy.
+4. `gripm playbook sync` only synchronizes Playbook materials into a project - it does not install `@gripm/playbook` as a standalone CLI.

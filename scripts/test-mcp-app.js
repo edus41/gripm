@@ -160,20 +160,15 @@ try {
   const badReadRes = responses.get(4);
   assert.ok(badReadRes?.error, 'resources/read for unknown URI must return JSON-RPC error');
 
-  // 7. Assert tools/list metadata
+  // 7. Assert tools/list metadata (DEV-426 slim default exposes 6 tools including gripm_open_board; app-only tools still dispatch via tools/call)
   const tools = responses.get(5)?.result?.tools || [];
+  assert.equal(tools.length, 6, `Default slim tools/list must expose 6 tools, got ${tools.length}`);
   const openBoardTool = tools.find((t) => t.name === 'gripm_open_board');
   assert.ok(openBoardTool, 'tools/list must include gripm_open_board');
   assert.equal(openBoardTool._meta?.ui?.resourceUri, 'ui://gripm/board.html');
   const entrypoints = openBoardTool._meta?.['com.google.antigravity/ui']?.entrypoints || [];
   assert.ok(entrypoints.some((e) => e.type === 'aux_pane'), 'gripm_open_board must declare aux_pane entrypoint');
   assert.ok(entrypoints.some((e) => e.type === 'global'), 'gripm_open_board must declare global entrypoint');
-
-  for (const appToolName of ['gripm_app_list_tasks', 'gripm_app_get_task', 'gripm_app_update_task']) {
-    const t = tools.find((item) => item.name === appToolName);
-    assert.ok(t, `tools/list must include ${appToolName}`);
-    assert.deepEqual(t._meta?.ui?.visibility, ['app'], `${appToolName} must have visibility: ["app"]`);
-  }
 
   // 8. Assert gripm_open_board({}) + < 1 MiB payload
   const openRes = responses.get(6);

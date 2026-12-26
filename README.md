@@ -88,13 +88,16 @@ npm run board
 The cockpit starts on `http://localhost:4100` and opens automatically in your browser.
 
 > [!TIP]
-> Install globally with `npm install -g @gripm/board` to use the direct commands `gripm`, `gripm add`, `gripm audit`, `gripm export`, and `gripm-mcp`.
+> Install globally with `npm install -g @gripm/board` to use direct commands (`gripm`, `gripm next`, `gripm task`, `gripm evidence`, `gripm check`, `gripm add`, `gripm audit`, `gripm export`, and `gripm-mcp`).
 
 ---
 
-## AI Agent Integration (MCP)
+## AI Agent Integration (CLI-First + Slim MCP)
 
-Gripm provides a built-in **Model Context Protocol (MCP)** server over `stdio` (`gripm-mcp`), allowing AI coding assistants to query, create, and update tasks in real time.
+Gripm gives coding agents two complementary, low-token interfaces:
+
+1. **CLI-First (`--json`)** - Best for terminal agents (Claude Code, Codex, OpenCode, Cursor terminal): run `gripm next --json`, `gripm task <ID> --json`, `gripm task update <ID> --status doing --json`, `gripm evidence --base main --json` (works even without `backlog/tasks/`), and `gripm check <ID> --json` with ~200 tokens of context and deterministic exit codes (`0` / `1`).
+2. **Slim MCP Server (`gripm-mcp`)** - Best for IDE/chat clients and the embedded Kanban UI: starts in **slim mode by default (6 high-level tools)** to cut context overhead by ~80%. Pass `--tools full` (or `GRIPM_MCP_TOOLS=full`) to expose the classic 27-tool catalog in `tools/list`. Even in default slim mode, `tools/call` still dispatches all 27 classic tool names transparently for 100% backwards compatibility.
 
 ### Configuration
 
@@ -131,8 +134,23 @@ The MCP server enforces delivery integrity before allowing transitions to `ready
 - **Verification Command Gate (`verifyCommand`):** Can execute automated checks (e.g. `npm test`, `npx tsc --noEmit`) before certifying a state change.
 - **Deterministic Status Vocabulary:** Restricts task progression to valid delivery states (`draft`, `doing`, `review`, `ready`, `done`).
 
+### Default Slim MCP Tools (6 Tools)
+
+By default, `gripm-mcp` exposes 6 action-dispatched tools in `tools/list`:
+
+| Tool | Actions / Purpose |
+| :--- | :--- |
+| `gripm_open_board` | Opens the embedded interactive Kanban board inside MCP Apps (`aux_pane` / `global`). |
+| `gripm_task` | `list` \| `next` \| `get` \| `create` \| `update` \| `bulk_update` \| `archive` |
+| `gripm_review` | `evidence` \| `check_ac` \| `approve` \| `request_changes` \| `format_pr` \| `publish_pr` \| `import_github_issue` |
+| `gripm_context` | `domain` \| `health` \| `stats` \| `projects` |
+| `gripm_release` | `list` \| `sync` \| `export` |
+| `gripm_retro` | `list` \| `create` |
+
+Need the classic 27-tool catalog in `tools/list`? Start with `gripm-mcp --tools full` or `GRIPM_MCP_TOOLS=full`. Classic tool names (`gripm_list_tasks`, `gripm_get_task`, `gripm_app_*`, etc.) remain callable via `tools/call` in both modes.
+
 <details>
-<summary><strong>View all 22 Model-Visible MCP Tools</strong></summary>
+<summary><strong>View all 22 Classic Model-Visible Tools (available with --tools full)</strong></summary>
 
 | Tool | Description | Key Arguments |
 | :--- | :--- | :--- |
@@ -213,12 +231,16 @@ Because Gripm stores items as independent Markdown files, merging branches back 
 | :--- | :--- |
 | `gripm` | Starts the web cockpit on `http://localhost:4100` and launches the browser. |
 | `gripm init [options]` | Initialize Gripm Board with minimalist Kanban + MCP default (`--playbook`, `--no-playbook`, `--yes`; `--init` alias supported). |
+| `gripm next [options]` | Returns highest-priority actionable tasks (`--status`, `--priority`, `--limit`, `--json`). |
+| `gripm task <ID> [options]` | Reads a task or atomically updates it via `gripm task update <ID>` (`--status`, `--priority`, `--claim`, `--check-ac`, `--json`). |
+| `gripm evidence [<ID>\|--diff]` | Collects deterministic task evidence or taskless diff evidence (`--base <ref>`, `--diff`, `--json`, works without `backlog/tasks/`). |
+| `gripm check <ID> [options]` | Executes declarative executable AC checks (`--ac <index>`, `--auto-check`, `--json`, exits `0`/`1`). |
 | `gripm add "<title>" [options]` | Quick task capture from the terminal (`--priority`, `--type`, `--due`, `--labels`). |
 | `gripm export [options]` | Generates a consolidated `BACKLOG.md` report strictly on demand (`--out`, `--check`). |
 | `gripm archive [options]` | Moves closed `done` (and optionally `--dismissed`) tasks into `backlog/archive/<version>/` (`--release`, `--dry-run`). |
 | `gripm audit [options]` | Static repository health, LOC budget, and suppression diagnostics. |
 | `gripm import --file <path>` | Universal offline importer for Jira (JSON/CSV), Linear (CSV), or generic CSV files. |
-| `gripm mcp` | Starts the `stdio` MCP server (identical to `gripm-mcp`). |
+| `gripm mcp [options]` | Starts the `stdio` MCP server (slim 6-tool default; `--tools full` for 27 classic tools; `--setup` for harness configs). |
 | `gripm playbook sync` | Synchronizes role skills and agile methodology guides from Gripm Playbook into `.agents/`. |
 | `gripm --uninstall` | Cleanly detaches Gripm from the repository (preserves `backlog/` and `BACKLOG.md`). |
 | `--port <num>` | Custom port for the web server (default: `4100`). |
@@ -271,9 +293,9 @@ Gripm is local-first: tasks live on your filesystem.
 The Gripm ecosystem consists of two decoupled, standalone tools designed to complement each other:
 
 - **Gripm Board ([`@gripm/board`](https://www.npmjs.com/package/@gripm/board), this package):** The local web cockpit, CLI, Markdown/JSON storage engine, and native MCP server. Fully autonomous; does not require Gripm Playbook.
-- **[Gripm Playbook](https://github.com/pablojavierrodriguez/gripm-playbook) ([`@gripm/playbook`](https://www.npmjs.com/package/@gripm/playbook)):** Deterministic agile delivery governance for AI agents (role skills: `pm-orchestrator`, `principal-engineer`, `qa-auditor`, `product-designer`, and executable static UX auditing). Can be used with Jira, Linear, Gripm Board, or no visual board at all.
+- **[Gripm Playbook](https://github.com/pablojavierrodriguez/gripm-playbook) ([`@gripm/playbook`](https://www.npmjs.com/package/@gripm/playbook)):** Deterministic anti-slop gates, zero-token Git/Claude hooks, and cross-harness auditing for AI coding agents (plus optional agile role skills when needed). Works with Jira, Linear, Gripm Board, or no visual board at all.
 
-To equip your repository with Playbook roles using Gripm Board, run `gripm playbook sync`.
+To equip your repository with Playbook deterministic controls using Gripm Board, run `gripm playbook sync`.
 
 ---
 
@@ -292,7 +314,7 @@ npm run dev
 Verification suite:
 ```bash
 npm run lint          # TypeScript strict typechecking (tsc --noEmit)
-npm test              # Unified headless test suite (40 sequential steps)
+npm test              # Unified headless test suite (CLI, MCP, API, parser & docs parity)
 npm run backlog:check # Backlog and task integrity verification
 npm run build         # Bundle Vite assets and package binaries
 ```

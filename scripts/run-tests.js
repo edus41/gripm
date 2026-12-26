@@ -86,6 +86,9 @@ const STEPS = [
   ['config-schema', 'scripts/test-config-schema.js'],
   ['archive-service', 'scripts/test-archive-service.js'],
   ['cli-dispatch', 'scripts/test-cli-dispatch.js'],
+  ['cli-agent-commands', 'scripts/test-cli-agent-commands.js'],
+  ['mcp-slim', 'scripts/test-mcp-slim.js'],
+  ['docs-parity', 'scripts/test-docs-parity.js'],
 ];
 
 const DEFAULT_TIMEOUT_SECONDS = 180;

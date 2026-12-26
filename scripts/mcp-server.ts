@@ -11,6 +11,8 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { formatUpdateBanner, checkForUpdates, getCachedUpdateInfo, semverGreaterThan } from './updateChecker.js';
 import { CANONICAL_TOOLS } from './mcpToolSchemas.ts';
+import { SLIM_TOOLS } from './mcpSchemasSlim.ts';
+import { handleSlimMcpToolCall, isSlimMcpTool } from './mcpSlimDispatcher.ts';
 import {
   handleMcpAppToolCall,
   isMcpAppTool,
@@ -57,21 +59,22 @@ const cliArgs = process.argv.slice(2);
 const isHelp = cliArgs.some(a => ['--help', '-h', '--h', '-help'].includes(a)) || cliArgs[0] === 'help';
 if (isHelp) {
   console.log(`
-  🚀 gripm-mcp - Servidor Model Context Protocol (MCP) para agentes de IA
+  gripm-mcp - Model Context Protocol (MCP) server for AI agents
 
-  Uso:
-    gripm mcp [opciones]
-    gripm-mcp [opciones]
+  Usage:
+    gripm mcp [options]
+    gripm-mcp [options]
 
-  Descripción:
-    Inicia el servidor MCP de Gripm sobre stdio (JSON-RPC 2.0).
-    Permite a agentes de IA (Cursor, Antigravity, Claude Code) consultar,
-    crear, actualizar y sincronizar tareas del backlog.
+  Description:
+    Starts the Gripm MCP server over stdio (JSON-RPC 2.0).
+    Defaults to slim mode (6 high-level tools) while retaining full runtime
+    backwards compatibility for all 27 classic tool names.
 
-  Opciones:
-    --repo, -r <ruta>     Ruta al repositorio del proyecto (por defecto: directorio actual)
-    --version, -v         Muestra la versión instalada
-    --help, -h            Muestra esta ayuda
+  Options:
+    --tools <slim|full>   Tool catalog in tools/list (default: slim; or GRIPM_MCP_TOOLS=full)
+    --repo, -r <path>     Target repository root (default: current directory)
+    --version, -v         Show installed version
+    --help, -h            Show this help
 `);
   process.exit(0);
 }
@@ -172,15 +175,32 @@ async function ensureMcpRoots(): Promise<void> {
   await requestMcpRoots();
 }
 
-// Tool definitions for MCP tools/list
-const TOOLS = CANONICAL_TOOLS;
+function resolveMcpToolsMode(argv: string[]): 'slim' | 'full' {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--tools' && argv[i + 1]) {
+      return argv[i + 1].trim().toLowerCase() === 'full' ? 'full' : 'slim';
+    }
+    if (argv[i].startsWith('--tools=')) {
+      return argv[i].slice('--tools='.length).trim().toLowerCase() === 'full' ? 'full' : 'slim';
+    }
+  }
+  return String(process.env.GRIPM_MCP_TOOLS || '').trim().toLowerCase() === 'full' ? 'full' : 'slim';
+}
 
-// Tool execution handler
+// Tool definitions for MCP tools/list (DEV-426: slim 6-tool default, --tools full for 27 classic tools)
+const TOOLS_MODE = resolveMcpToolsMode(cliArgs);
+const TOOLS = TOOLS_MODE === 'full' ? CANONICAL_TOOLS : SLIM_TOOLS;
+
+// Tool execution handler (runtime dispatch supports BOTH slim and all 27 classic tools in any mode)
 async function handleToolCall(rawName: string, args: Record<string, unknown>): Promise<unknown> {
   await ensureMcpRoots();
   const explicitRepoPath = typeof args?.repoPath === 'string' ? args.repoPath : undefined;
   const registry = getRegistry(explicitRepoPath);
   const name = rawName;
+
+  if (isSlimMcpTool(name)) {
+    return handleSlimMcpToolCall(name, args, registry, ROOT_DIR);
+  }
 
   if (isMcpAppTool(name)) {
     return handleMcpAppToolCall(name, args, registry);

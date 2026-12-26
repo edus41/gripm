@@ -971,16 +971,16 @@ var init_terminal = __esm({
 });
 
 // node_modules/@gripm/playbook/scripts/lib/cli-router.mjs
-import fs16 from "node:fs";
-import path17 from "node:path";
+import fs20 from "node:fs";
+import path22 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function isDirectEntrypoint(argv1, moduleUrlOrPath) {
   if (!argv1) return false;
-  const targetPath = moduleUrlOrPath.startsWith("file://") ? fileURLToPath3(moduleUrlOrPath) : path17.resolve(moduleUrlOrPath);
-  const entryPath = path17.resolve(argv1);
+  const targetPath = moduleUrlOrPath.startsWith("file://") ? fileURLToPath3(moduleUrlOrPath) : path22.resolve(moduleUrlOrPath);
+  const entryPath = path22.resolve(argv1);
   if (entryPath === targetPath) return true;
   try {
-    return fs16.realpathSync(entryPath) === fs16.realpathSync(targetPath);
+    return fs20.realpathSync(entryPath) === fs20.realpathSync(targetPath);
   } catch {
     return false;
   }
@@ -989,7 +989,7 @@ var SCRIPT_DIR;
 var init_cli_router = __esm({
   "node_modules/@gripm/playbook/scripts/lib/cli-router.mjs"() {
     init_terminal();
-    SCRIPT_DIR = path17.resolve(path17.dirname(fileURLToPath3(import.meta.url)), "..");
+    SCRIPT_DIR = path22.resolve(path22.dirname(fileURLToPath3(import.meta.url)), "..");
   }
 });
 
@@ -1046,8 +1046,8 @@ var init_frontmatter = __esm({
 });
 
 // node_modules/@gripm/playbook/scripts/lib/drift-detector.mjs
-import fs17 from "node:fs";
-import path18 from "node:path";
+import fs21 from "node:fs";
+import path23 from "node:path";
 function isObsoleteAdr(content) {
   return OBSOLETE_ADR_RE.test(content.slice(0, 1200));
 }
@@ -1057,37 +1057,37 @@ function normalizeRelPath(raw) {
 function collectLivingDocs(projectRoot) {
   const docs = [];
   const pushIfExists = (rel, kind) => {
-    const full = path18.join(projectRoot, rel);
-    if (fs17.existsSync(full) && fs17.statSync(full).isFile()) {
+    const full = path23.join(projectRoot, rel);
+    if (fs21.existsSync(full) && fs21.statSync(full).isFile()) {
       docs.push({ rel: rel.replace(/\\/g, "/"), full, kind });
     }
   };
   pushIfExists("docs/ARCHITECTURE.md", "architecture");
   pushIfExists("DOMAIN.md", "domain");
-  const adrDir = path18.join(projectRoot, "docs", "adr");
-  if (fs17.existsSync(adrDir) && fs17.statSync(adrDir).isDirectory()) {
-    for (const entry of fs17.readdirSync(adrDir, { withFileTypes: true })) {
+  const adrDir = path23.join(projectRoot, "docs", "adr");
+  if (fs21.existsSync(adrDir) && fs21.statSync(adrDir).isDirectory()) {
+    for (const entry of fs21.readdirSync(adrDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
       if (entry.name.toLowerCase() === "readme.md") continue;
-      const full = path18.join(adrDir, entry.name);
-      const content = fs17.readFileSync(full, "utf8");
+      const full = path23.join(adrDir, entry.name);
+      const content = fs21.readFileSync(full, "utf8");
       if (isObsoleteAdr(content)) continue;
       docs.push({ rel: `docs/adr/${entry.name}`, full, kind: "adr" });
     }
   }
-  const rulesDir = path18.join(projectRoot, ".agents", "rules");
-  if (fs17.existsSync(rulesDir) && fs17.statSync(rulesDir).isDirectory()) {
-    for (const entry of fs17.readdirSync(rulesDir, { withFileTypes: true })) {
+  const rulesDir = path23.join(projectRoot, ".agents", "rules");
+  if (fs21.existsSync(rulesDir) && fs21.statSync(rulesDir).isDirectory()) {
+    for (const entry of fs21.readdirSync(rulesDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-      docs.push({ rel: `.agents/rules/${entry.name}`, full: path18.join(rulesDir, entry.name), kind: "rule" });
+      docs.push({ rel: `.agents/rules/${entry.name}`, full: path23.join(rulesDir, entry.name), kind: "rule" });
     }
   }
-  const tasksDir = path18.join(projectRoot, "backlog", "tasks");
-  if (fs17.existsSync(tasksDir) && fs17.statSync(tasksDir).isDirectory()) {
-    for (const entry of fs17.readdirSync(tasksDir, { withFileTypes: true })) {
+  const tasksDir = path23.join(projectRoot, "backlog", "tasks");
+  if (fs21.existsSync(tasksDir) && fs21.statSync(tasksDir).isDirectory()) {
+    for (const entry of fs21.readdirSync(tasksDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-      const full = path18.join(tasksDir, entry.name);
-      const content = fs17.readFileSync(full, "utf8");
+      const full = path23.join(tasksDir, entry.name);
+      const content = fs21.readFileSync(full, "utf8");
       const fm = readFrontmatter(content);
       const st = String(fm?.status || "").toLowerCase();
       if (st === "doing" || st === "review") {
@@ -1098,10 +1098,10 @@ function collectLivingDocs(projectRoot) {
   return docs;
 }
 function loadPackageScripts(projectRoot) {
-  const pkgPath = path18.join(projectRoot, "package.json");
-  if (!fs17.existsSync(pkgPath)) return null;
+  const pkgPath = path23.join(projectRoot, "package.json");
+  if (!fs21.existsSync(pkgPath)) return null;
   try {
-    const pkg = JSON.parse(fs17.readFileSync(pkgPath, "utf8"));
+    const pkg = JSON.parse(fs21.readFileSync(pkgPath, "utf8"));
     return pkg && typeof pkg.scripts === "object" ? pkg.scripts : {};
   } catch {
     return null;
@@ -1110,7 +1110,7 @@ function loadPackageScripts(projectRoot) {
 function getExistingTopLevelDirs(projectRoot) {
   const dirs = /* @__PURE__ */ new Set();
   try {
-    for (const entry of fs17.readdirSync(projectRoot, { withFileTypes: true })) {
+    for (const entry of fs21.readdirSync(projectRoot, { withFileTypes: true })) {
       if (entry.isDirectory()) dirs.add(entry.name);
     }
   } catch {
@@ -1129,7 +1129,7 @@ function isCandidateRepoPath(raw, existingTopDirs) {
   return TRACKED_EXT_RE.test(cleaned) || cleaned.endsWith("/");
 }
 function detectSpecToCodeDrift(projectRoot, options = {}) {
-  const root = path18.resolve(projectRoot || process.cwd());
+  const root = path23.resolve(projectRoot || process.cwd());
   const docs = collectLivingDocs(root);
   const pkgScripts = loadPackageScripts(root);
   const existingTopDirs = getExistingTopLevelDirs(root);
@@ -1144,7 +1144,7 @@ function detectSpecToCodeDrift(projectRoot, options = {}) {
   for (const doc of docs) {
     let content = "";
     try {
-      content = fs17.readFileSync(doc.full, "utf8");
+      content = fs21.readFileSync(doc.full, "utf8");
     } catch {
       continue;
     }
@@ -1176,9 +1176,9 @@ function detectSpecToCodeDrift(projectRoot, options = {}) {
         if (PLACEHOLDER_RE.test(rawTarget)) continue;
         const cleanTarget = normalizeRelPath(rawTarget);
         if (!cleanTarget) continue;
-        const fromDoc = path18.resolve(path18.dirname(doc.full), cleanTarget);
-        const fromRoot = path18.resolve(root, cleanTarget);
-        if (!fs17.existsSync(fromDoc) && !fs17.existsSync(fromRoot)) {
+        const fromDoc = path23.resolve(path23.dirname(doc.full), cleanTarget);
+        const fromRoot = path23.resolve(root, cleanTarget);
+        if (!fs21.existsSync(fromDoc) && !fs21.existsSync(fromRoot)) {
           record("DRIFT-001", `Broken path reference "${cleanTarget}" in ${doc.rel}`, doc.rel, lineNum);
         }
       }
@@ -1199,9 +1199,9 @@ function detectSpecToCodeDrift(projectRoot, options = {}) {
         }
         if (isCandidateRepoPath(span, existingTopDirs)) {
           const cleanTarget = normalizeRelPath(span).replace(/\/$/, "");
-          const fromRoot = path18.resolve(root, cleanTarget);
-          const fromDoc = path18.resolve(path18.dirname(doc.full), cleanTarget);
-          if (!fs17.existsSync(fromRoot) && !fs17.existsSync(fromDoc)) {
+          const fromRoot = path23.resolve(root, cleanTarget);
+          const fromDoc = path23.resolve(path23.dirname(doc.full), cleanTarget);
+          if (!fs21.existsSync(fromRoot) && !fs21.existsSync(fromDoc)) {
             record("DRIFT-001", `Referenced path "${cleanTarget}" does not exist on disk`, doc.rel, lineNum);
           }
         }
@@ -1258,8 +1258,8 @@ __export(audit_engine_exports, {
   runCli: () => runCli2,
   scanCodebase: () => scanCodebase
 });
-import fs18 from "node:fs";
-import path19 from "node:path";
+import fs22 from "node:fs";
+import path24 from "node:path";
 function checkAntiSlop(line) {
   if (!line || typeof line !== "string") return null;
   if (ANTI_SLOP_PATTERNS.tsIgnore.test(line)) return { type: "@ts-ignore" };
@@ -1269,16 +1269,16 @@ function checkAntiSlop(line) {
   return null;
 }
 function detectStack(rootPath) {
-  const root = path19.resolve(rootPath || process.cwd());
+  const root = path24.resolve(rootPath || process.cwd());
   const detected = /* @__PURE__ */ new Set();
   const candidateDirs = [root];
-  const parent = path19.dirname(root);
+  const parent = path24.dirname(root);
   if (parent && parent !== root) candidateDirs.push(parent);
   for (const dir of candidateDirs) {
-    const pkgPath = path19.join(dir, "package.json");
-    if (fs18.existsSync(pkgPath)) {
+    const pkgPath = path24.join(dir, "package.json");
+    if (fs22.existsSync(pkgPath)) {
       try {
-        const pkg = JSON.parse(fs18.readFileSync(pkgPath, "utf8"));
+        const pkg = JSON.parse(fs22.readFileSync(pkgPath, "utf8"));
         const deps = { ...pkg.dependencies, ...pkg.devDependencies };
         detected.add("Node");
         if (deps.react || deps["react-dom"] || deps.next) detected.add("React");
@@ -1289,14 +1289,14 @@ function detectStack(rootPath) {
       }
     }
   }
-  const exists = (file) => fs18.existsSync(path19.join(root, file));
+  const exists = (file) => fs22.existsSync(path24.join(root, file));
   if (exists("tsconfig.json")) detected.add("TypeScript");
   if (["pyproject.toml", "requirements.txt", "setup.py", "Pipfile", "environment.yml"].some(exists)) detected.add("Python");
   if (exists("Cargo.toml")) detected.add("Rust");
   if (exists("go.mod")) detected.add("Go");
-  if (fs18.existsSync(root) && fs18.statSync(root).isDirectory()) {
+  if (fs22.existsSync(root) && fs22.statSync(root).isDirectory()) {
     try {
-      const files = fs18.readdirSync(root);
+      const files = fs22.readdirSync(root);
       if (files.some((f) => f.endsWith(".py"))) detected.add("Python");
       if (files.some((f) => f.endsWith(".ts") || f.endsWith(".tsx"))) detected.add("TypeScript");
       if (files.some((f) => f.endsWith(".rs"))) detected.add("Rust");
@@ -1307,16 +1307,16 @@ function detectStack(rootPath) {
   return [...detected];
 }
 function detectTests(rootPath) {
-  const root = path19.resolve(rootPath || process.cwd());
+  const root = path24.resolve(rootPath || process.cwd());
   let framework = null, verifyCommand = null, hasTests = false;
   const candidateDirs = [root];
-  const parent = path19.dirname(root);
+  const parent = path24.dirname(root);
   if (parent && parent !== root) candidateDirs.push(parent);
   for (const dir of candidateDirs) {
-    const pkgPath = path19.join(dir, "package.json");
-    if (fs18.existsSync(pkgPath)) {
+    const pkgPath = path24.join(dir, "package.json");
+    if (fs22.existsSync(pkgPath)) {
       try {
-        const pkg = JSON.parse(fs18.readFileSync(pkgPath, "utf8"));
+        const pkg = JSON.parse(fs22.readFileSync(pkgPath, "utf8"));
         const testScript = pkg.scripts?.test;
         if (testScript && !/no test specified/i.test(testScript)) {
           hasTests = true;
@@ -1336,16 +1336,16 @@ function detectTests(rootPath) {
       }
     }
     for (const cfg of TEST_CONFIG_MAP) {
-      if (fs18.existsSync(path19.join(dir, cfg.file))) {
+      if (fs22.existsSync(path24.join(dir, cfg.file))) {
         if (!framework) framework = cfg.fw;
         if (!verifyCommand && cfg.cmd) verifyCommand = cfg.cmd;
         hasTests = true;
       }
     }
-    const pyprojectPath = path19.join(dir, "pyproject.toml");
-    if (fs18.existsSync(pyprojectPath)) {
+    const pyprojectPath = path24.join(dir, "pyproject.toml");
+    if (fs22.existsSync(pyprojectPath)) {
       try {
-        const content = fs18.readFileSync(pyprojectPath, "utf8");
+        const content = fs22.readFileSync(pyprojectPath, "utf8");
         if (/tool\.pytest|pytest/i.test(content)) {
           if (!framework) framework = "pytest";
           if (!verifyCommand) verifyCommand = "pytest";
@@ -1355,8 +1355,8 @@ function detectTests(rootPath) {
       }
     }
     for (const folder of ["test", "tests", "__tests__", "spec", "specs"]) {
-      const p = path19.join(dir, folder);
-      if (fs18.existsSync(p) && fs18.readdirSync(p).length > 0) hasTests = true;
+      const p = path24.join(dir, folder);
+      if (fs22.existsSync(p) && fs22.readdirSync(p).length > 0) hasTests = true;
     }
     if (framework && hasTests) break;
   }
@@ -1398,17 +1398,17 @@ function createEmptyReport(maxLines = DEFAULT_MAX_LINES, warnLines = DEFAULT_WAR
   };
 }
 async function scanCodebase(targetPath, options = {}) {
-  const root = path19.resolve(targetPath || options.cwd || options.root || process.cwd());
+  const root = path24.resolve(targetPath || options.cwd || options.root || process.cwd());
   let auditConfig = {};
   try {
-    const parentDir = path19.dirname(root);
-    const configCandidates = [path19.join(root, ".gripm", "config.json"), path19.join(root, ".devboard", "config.json")];
+    const parentDir = path24.dirname(root);
+    const configCandidates = [path24.join(root, ".gripm", "config.json"), path24.join(root, ".devboard", "config.json")];
     if (parentDir && parentDir !== root) {
-      configCandidates.push(path19.join(parentDir, ".gripm", "config.json"), path19.join(parentDir, ".devboard", "config.json"));
+      configCandidates.push(path24.join(parentDir, ".gripm", "config.json"), path24.join(parentDir, ".devboard", "config.json"));
     }
-    const configPath = configCandidates.find((p) => fs18.existsSync(p));
+    const configPath = configCandidates.find((p) => fs22.existsSync(p));
     if (configPath) {
-      const parsed = JSON.parse(fs18.readFileSync(configPath, "utf8"));
+      const parsed = JSON.parse(fs22.readFileSync(configPath, "utf8"));
       if (parsed?.audit && typeof parsed.audit === "object") auditConfig = parsed.audit;
     }
   } catch {
@@ -1425,14 +1425,14 @@ async function scanCodebase(targetPath, options = {}) {
   const warnLines = Number(options.thresholds?.warnLines ?? options.warnLines ?? options.warn ?? auditConfig.thresholds?.warnLines ?? auditConfig.warnLines ?? DEFAULT_WARN_LINES);
   const customExts = options.extensions ? new Set(options.extensions) : DEFAULT_EXTENSIONS;
   const customIgnoredDirs = options.ignoredDirs ? new Set(options.ignoredDirs) : DEFAULT_IGNORED_DIRS;
-  if (!fs18.existsSync(root)) return createEmptyReport(maxLines, warnLines, rules);
-  const stat = fs18.statSync(root);
-  const gitignoreRules = parseIgnoreFile(path19.join(root, ".gitignore"));
+  if (!fs22.existsSync(root)) return createEmptyReport(maxLines, warnLines, rules);
+  const stat = fs22.statSync(root);
+  const gitignoreRules = parseIgnoreFile(path24.join(root, ".gitignore"));
   const locignorePath = [
-    path19.join(root, ".gripm", "locignore"),
-    path19.join(root, ".gripm", ".locignore"),
-    path19.join(root, ".locignore")
-  ].find((p) => fs18.existsSync(p)) || path19.join(root, ".locignore");
+    path24.join(root, ".gripm", "locignore"),
+    path24.join(root, ".gripm", ".locignore"),
+    path24.join(root, ".locignore")
+  ].find((p) => fs22.existsSync(p)) || path24.join(root, ".locignore");
   const locignoreRules = parseIgnoreFile(locignorePath);
   const configExcludes = Array.isArray(auditConfig.exclude) ? auditConfig.exclude : auditConfig.exclude ? [auditConfig.exclude] : [];
   const optExcludes = Array.isArray(options.exclude) ? options.exclude : options.exclude ? [options.exclude] : [];
@@ -1444,7 +1444,7 @@ async function scanCodebase(targetPath, options = {}) {
     totalFilesScanned++;
     let content = "";
     try {
-      content = fs18.readFileSync(filePath, "utf8");
+      content = fs22.readFileSync(filePath, "utf8");
     } catch {
       return;
     }
@@ -1489,28 +1489,28 @@ async function scanCodebase(targetPath, options = {}) {
   function walk(currentDir) {
     let entries = [];
     try {
-      entries = fs18.readdirSync(currentDir, { withFileTypes: true });
+      entries = fs22.readdirSync(currentDir, { withFileTypes: true });
     } catch {
       return;
     }
     for (const entry of entries) {
-      const full = path19.join(currentDir, entry.name);
-      const rel = path19.relative(root, full);
+      const full = path24.join(currentDir, entry.name);
+      const rel = path24.relative(root, full);
       if (entry.isDirectory()) {
         if (!isIgnored(rel, true, combinedRules, customIgnoredDirs)) walk(full);
       } else if (entry.isFile()) {
-        const ext = path19.extname(entry.name).toLowerCase();
+        const ext = path24.extname(entry.name).toLowerCase();
         if (customExts.has(ext) && !isIgnored(rel, false, combinedRules, customIgnoredDirs)) scanSingleFile(full, rel);
       }
     }
   }
   if (stat.isFile()) {
-    if (customExts.has(path19.extname(root).toLowerCase())) scanSingleFile(root, path19.basename(root));
+    if (customExts.has(path24.extname(root).toLowerCase())) scanSingleFile(root, path24.basename(root));
   } else if (stat.isDirectory()) {
     walk(root);
   }
   locViolations.sort((a, b) => b.lines - a.lines);
-  const targetDir = stat.isDirectory() ? root : path19.dirname(root);
+  const targetDir = stat.isDirectory() ? root : path24.dirname(root);
   const tests = rules.testRunner !== false ? detectTests(targetDir) : { detected: false, framework: null, verifyCommand: null, hasTests: false };
   const stack = detectStack(targetDir);
   const drift = rules.drift !== false ? detectSpecToCodeDrift(targetDir) : { scannedDocs: 0, driftCount: 0, diagnostics: [], passed: true };
@@ -1715,7 +1715,7 @@ var init_audit_engine = __esm({
     };
     stripAnsi = (str) => String(str).replace(/\x1b\[[0-9;]*m/g, "");
     makeBoxLine = (label, value = "", width = 68) => `  \u2502 ${label}${" ".repeat(Math.max(1, width - 4 - (stripAnsi(label).length + stripAnsi(value).length)))}${value} \u2502`;
-    entryBase = process.argv[1] ? path19.basename(process.argv[1]).replace(/\.[cm]?js$/, "") : "";
+    entryBase = process.argv[1] ? path24.basename(process.argv[1]).replace(/\.[cm]?js$/, "") : "";
     if (process.argv[1] && (entryBase === "audit-repo" || entryBase === "audit-engine" || isDirectEntrypoint(process.argv[1], __filename4))) {
       runCli2();
     }
@@ -1723,10 +1723,10 @@ var init_audit_engine = __esm({
 });
 
 // scripts/gripm-cli.ts
-import fs19 from "node:fs";
-import path20 from "node:path";
+import fs24 from "node:fs";
+import path26 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-import { execSync as execSync2, execFileSync, spawnSync as spawnSync2 } from "node:child_process";
+import { execSync as execSync2, execFileSync as execFileSync3, spawnSync as spawnSync2 } from "node:child_process";
 
 // scripts/backlogMdTypes.ts
 var AC_CHECK_TAG_RE = /\[check:\s*(script|rule|gate|test):([^\]]+)\]/i;
@@ -6054,10 +6054,1654 @@ function runArchiveCommand(args = []) {
   return result;
 }
 
+// scripts/cliAgentCommands.ts
+import fs19 from "node:fs";
+import path21 from "node:path";
+
+// server/services/acCheckRunner.ts
+import path20 from "node:path";
+
+// server/services/evidenceService.ts
+import fs17 from "node:fs";
+import path18 from "node:path";
+import { spawn } from "node:child_process";
+
+// server/services/evidenceGitHelpers.ts
+import fs16 from "node:fs";
+import path17 from "node:path";
+import { execFileSync } from "node:child_process";
+var MAX_DIFF_BYTES = 24 * 1024;
+var MAX_DIFF_LINES = 400;
+var GIT_CMD_TIMEOUT_MS = 5e3;
+function runGit(repoPath, args) {
+  try {
+    return execFileSync("git", args, {
+      cwd: repoPath,
+      encoding: "utf8",
+      timeout: GIT_CMD_TIMEOUT_MS,
+      maxBuffer: 4 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ASKPASS: "echo",
+        GIT_PAGER: "cat"
+      }
+    });
+  } catch {
+    return null;
+  }
+}
+function parseWorktreeList(raw, currentTopLevel) {
+  if (!raw) return [];
+  const blocks = raw.trim().split(/\r?\n\r?\n/);
+  const normalizedCurrent = currentTopLevel ? path17.resolve(currentTopLevel) : null;
+  const list = [];
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/);
+    let wtPath = null;
+    let head = null;
+    let branch = null;
+    for (const line of lines) {
+      if (line.startsWith("worktree ")) {
+        wtPath = line.slice("worktree ".length).trim();
+      } else if (line.startsWith("HEAD ")) {
+        head = line.slice("HEAD ".length).trim().slice(0, 12);
+      } else if (line.startsWith("branch ")) {
+        branch = line.slice("branch ".length).trim().replace(/^refs\/heads\//, "");
+      }
+    }
+    if (wtPath) {
+      list.push({
+        path: wtPath,
+        branch,
+        head,
+        isCurrent: normalizedCurrent !== null && path17.resolve(wtPath) === normalizedCurrent
+      });
+    }
+  }
+  return list;
+}
+function parseNumstatIntoMap(raw, map) {
+  if (!raw) return;
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = line.split("	");
+    if (parts.length < 3) continue;
+    const ins = parts[0] === "-" ? 0 : Number.parseInt(parts[0], 10) || 0;
+    const del = parts[1] === "-" ? 0 : Number.parseInt(parts[1], 10) || 0;
+    const filePath = parts.slice(2).join("	").trim();
+    if (!filePath) continue;
+    const existing = map.get(filePath);
+    if (existing) {
+      existing.insertions += ins;
+      existing.deletions += del;
+    } else {
+      map.set(filePath, {
+        path: filePath,
+        status: "modified",
+        insertions: ins,
+        deletions: del
+      });
+    }
+  }
+}
+function mapPorcelainStatus(xy) {
+  if (xy === "??") return "untracked";
+  if (xy.includes("R")) return "renamed";
+  if (xy.includes("D")) return "deleted";
+  if (xy.includes("A")) return "added";
+  return "modified";
+}
+function capDiffSnippet(rawDiff) {
+  if (!rawDiff) return { snippet: "", truncated: false };
+  let truncated = false;
+  let text = rawDiff;
+  const lines = text.split(/\r?\n/);
+  if (lines.length > MAX_DIFF_LINES) {
+    text = lines.slice(0, MAX_DIFF_LINES).join("\n");
+    truncated = true;
+  }
+  if (Buffer.byteLength(text, "utf8") > MAX_DIFF_BYTES) {
+    text = Buffer.from(text, "utf8").subarray(0, MAX_DIFF_BYTES).toString("utf8");
+    truncated = true;
+  }
+  return { snippet: text, truncated };
+}
+function collectGitEvidence(repoPath) {
+  const empty = {
+    available: false,
+    branch: null,
+    worktreePath: null,
+    isLinkedWorktree: false,
+    worktrees: [],
+    files: [],
+    totalFiles: 0,
+    insertions: 0,
+    deletions: 0,
+    diffSnippet: "",
+    truncated: false
+  };
+  if (!repoPath || !fs16.existsSync(repoPath)) return empty;
+  const inside = runGit(repoPath, ["rev-parse", "--is-inside-work-tree"]);
+  if (!inside || inside.trim() !== "true") return empty;
+  const topLevelRaw = runGit(repoPath, ["rev-parse", "--show-toplevel"]);
+  const worktreePath = topLevelRaw ? topLevelRaw.trim() : path17.resolve(repoPath);
+  let branch = runGit(repoPath, ["rev-parse", "--abbrev-ref", "HEAD"])?.trim() || null;
+  if (!branch) {
+    const sym = runGit(repoPath, ["symbolic-ref", "--short", "HEAD"])?.trim();
+    if (sym) branch = sym;
+  }
+  const worktrees = parseWorktreeList(runGit(repoPath, ["worktree", "list", "--porcelain"]), worktreePath);
+  const gitDotPath = path17.join(worktreePath, ".git");
+  let isLinkedWorktree = false;
+  try {
+    isLinkedWorktree = fs16.existsSync(gitDotPath) && fs16.statSync(gitDotPath).isFile();
+  } catch {
+  }
+  const fileMap = /* @__PURE__ */ new Map();
+  parseNumstatIntoMap(runGit(repoPath, ["diff", "--cached", "--numstat"]), fileMap);
+  parseNumstatIntoMap(runGit(repoPath, ["diff", "--numstat"]), fileMap);
+  const porcelain = runGit(repoPath, ["status", "--porcelain"]);
+  if (porcelain) {
+    for (const line of porcelain.split(/\r?\n/)) {
+      if (line.length < 4) continue;
+      const xy = line.slice(0, 2);
+      const rawFile = line.slice(3).trim();
+      const arrowIdx = rawFile.indexOf(" -> ");
+      const filePath = arrowIdx !== -1 ? rawFile.slice(arrowIdx + 4) : rawFile;
+      const status = mapPorcelainStatus(xy);
+      const existing = fileMap.get(filePath);
+      if (existing) {
+        existing.status = status;
+      } else {
+        fileMap.set(filePath, {
+          path: filePath,
+          status,
+          insertions: 0,
+          deletions: 0
+        });
+      }
+    }
+  }
+  const files = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path));
+  let insertions = 0;
+  let deletions = 0;
+  for (const f of files) {
+    insertions += f.insertions;
+    deletions += f.deletions;
+  }
+  const stagedDiff = runGit(repoPath, ["diff", "--cached", "--no-color"]) || "";
+  const unstagedDiff = runGit(repoPath, ["diff", "--no-color"]) || "";
+  const combinedDiff = [stagedDiff.trim(), unstagedDiff.trim()].filter(Boolean).join("\n");
+  const { snippet, truncated } = capDiffSnippet(combinedDiff);
+  return {
+    available: true,
+    branch,
+    worktreePath,
+    isLinkedWorktree,
+    worktrees,
+    files,
+    totalFiles: files.length,
+    insertions,
+    deletions,
+    diffSnippet: snippet,
+    truncated
+  };
+}
+
+// server/services/evidenceService.ts
+var ALLOWED_EVIDENCE_GATES = [
+  "verifyCommand",
+  "gate-qa",
+  "audit-ux",
+  "check-loc"
+];
+var SAFE_TASK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+var MAX_RAW_OUTPUT_BYTES = 16 * 1024;
+var VERIFY_CMD_TIMEOUT_MS = 15e3;
+var PLAYBOOK_GATE_TIMEOUT_MS = 25e3;
+var EvidenceValidationError = class extends Error {
+  statusCode = 400;
+  constructor(message) {
+    super(message);
+    this.name = "EvidenceValidationError";
+  }
+};
+function isEvidenceGateName(value) {
+  return typeof value === "string" && ALLOWED_EVIDENCE_GATES.includes(value);
+}
+function assertSafeTaskId(taskId) {
+  if (typeof taskId !== "string" || !SAFE_TASK_ID_PATTERN.test(taskId.trim())) {
+    throw new EvidenceValidationError(
+      `Invalid taskId '${String(taskId)}'. Only alphanumeric characters, hyphens, and underscores are allowed.`
+    );
+  }
+  return taskId.trim();
+}
+function resolveEvidenceFilePath(repoPath, taskId) {
+  const safeId = assertSafeTaskId(taskId);
+  const evidenceDir = path18.resolve(repoPath, ".gripm", "evidence");
+  const targetPath = path18.resolve(evidenceDir, `${safeId}.json`);
+  const rel = path18.relative(evidenceDir, targetPath);
+  if (rel.startsWith("..") || path18.isAbsolute(rel)) {
+    throw new EvidenceValidationError("Resolved evidence path escapes .gripm/evidence directory.");
+  }
+  return targetPath;
+}
+function readCachedEvidence(repoPath, taskId) {
+  const filePath = resolveEvidenceFilePath(repoPath, taskId);
+  if (!fs17.existsSync(filePath)) return null;
+  try {
+    const raw = fs17.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || typeof parsed.gates !== "object" || !parsed.gates) {
+      return null;
+    }
+    const acChecks = parsed.acChecks && typeof parsed.acChecks === "object" && !Array.isArray(parsed.acChecks) ? parsed.acChecks : void 0;
+    return {
+      version: 1,
+      taskId: assertSafeTaskId(taskId),
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : (/* @__PURE__ */ new Date()).toISOString(),
+      gates: parsed.gates,
+      ...acChecks ? { acChecks } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+function writeCachedEvidence(repoPath, taskId, gates, acChecks) {
+  const safeId = assertSafeTaskId(taskId);
+  const filePath = resolveEvidenceFilePath(repoPath, safeId);
+  const payload = {
+    version: 1,
+    taskId: safeId,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    gates,
+    ...acChecks && Object.keys(acChecks).length > 0 ? { acChecks } : {}
+  };
+  atomicWriteFileSync(filePath, JSON.stringify(payload, null, 2) + "\n", "utf8");
+  return payload;
+}
+function getTaskEvidence(repoPath, taskId, claimedBy = null) {
+  const safeId = assertSafeTaskId(taskId);
+  const resolvedRepo = path18.resolve(repoPath);
+  const cached = readCachedEvidence(resolvedRepo, safeId);
+  const git = collectGitEvidence(resolvedRepo);
+  return {
+    taskId: safeId,
+    repoPath: resolvedRepo,
+    claimedBy: claimedBy || null,
+    git,
+    gates: cached?.gates || {},
+    ...cached?.acChecks ? { acChecks: cached.acChecks } : {},
+    cacheUpdatedAt: cached?.updatedAt || null,
+    collectedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function resolvePlaybookScript(repoPath, scriptName, disablePkgFallback = false) {
+  const localCandidate = path18.join(repoPath, "node_modules", "@gripm", "playbook", "scripts", scriptName);
+  if (fs17.existsSync(localCandidate)) return localCandidate;
+  if (!disablePkgFallback) {
+    const pkgCandidate = path18.join(PKG_ROOT, "node_modules", "@gripm", "playbook", "scripts", scriptName);
+    if (fs17.existsSync(pkgCandidate)) return pkgCandidate;
+  }
+  return null;
+}
+function spawnCommandBounded(executable, args, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let truncated = false;
+    let timedOut = false;
+    let settled = false;
+    const isWinCmd = process.platform === "win32" && /\.(cmd|bat)$/i.test(executable);
+    const child = spawn(executable, args, {
+      cwd,
+      shell: isWinCmd,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        CI: "true",
+        NO_COLOR: "1",
+        GIT_TERMINAL_PROMPT: "0"
+      }
+    });
+    const appendBounded = (current, chunk) => {
+      const next = current + chunk.toString("utf8");
+      if (Buffer.byteLength(next, "utf8") > MAX_RAW_OUTPUT_BYTES) {
+        truncated = true;
+        return Buffer.from(next, "utf8").subarray(0, MAX_RAW_OUTPUT_BYTES).toString("utf8");
+      }
+      return next;
+    };
+    child.stdout?.on("data", (chunk) => {
+      stdout = appendBounded(stdout, chunk);
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr = appendBounded(stderr, chunk);
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        child.kill("SIGTERM");
+        setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+          }
+        }, 1e3).unref();
+      } catch {
+      }
+    }, timeoutMs);
+    timer.unref();
+    const finish = (exitCode, errMsg) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (errMsg && !stderr) stderr = errMsg;
+      resolve({ exitCode, stdout, stderr, timedOut, truncated });
+    };
+    child.on("error", (err) => finish(null, err.message));
+    child.on("close", (code) => finish(code));
+  });
+}
+function tryParseJsonObject(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed;
+    }
+    if (Array.isArray(parsed)) {
+      return { items: parsed };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+function buildGateSummary(gate, status, exitCode, structured, timedOut) {
+  if (timedOut) return `${gate} timed out before completing.`;
+  if (status === "unavailable") return `${gate} script is not installed in this repository.`;
+  if (gate === "check-loc" && structured) {
+    const violations = Array.isArray(structured.violations) ? structured.violations.length : 0;
+    const warnings = Array.isArray(structured.warnings) ? structured.warnings.length : 0;
+    return `LOC check: ${violations} violation(s), ${warnings} warning(s).`;
+  }
+  if (gate === "audit-ux" && structured) {
+    const total = typeof structured.total === "number" ? structured.total : Array.isArray(structured.findings) ? structured.findings.length : 0;
+    return `UX audit: ${total} finding(s) reported.`;
+  }
+  if (status === "pass") return `${gate} passed (exit code 0).`;
+  return `${gate} failed (exit code ${exitCode ?? "unknown"}).`;
+}
+async function runEvidenceGate(repoPath, taskId, options) {
+  const safeId = assertSafeTaskId(taskId);
+  const resolvedRepo = path18.resolve(repoPath);
+  if (!isEvidenceGateName(options.gate)) {
+    throw new EvidenceValidationError(
+      `Unsupported gate '${String(options.gate)}'. Allowed: ${ALLOWED_EVIDENCE_GATES.join(", ")}.`
+    );
+  }
+  let executable = "";
+  let args = [];
+  let displayCommand = "";
+  let timeoutMs = options.timeoutMs ?? PLAYBOOK_GATE_TIMEOUT_MS;
+  let unavailableReason = null;
+  if (options.gate === "verifyCommand") {
+    const cmd = options.verifyCommand || "";
+    const validation = validateVerifyCommand(cmd, resolvedRepo);
+    if (!validation.valid || !validation.command) {
+      throw new EvidenceValidationError(
+        `[SEC-01] Verification command rejected: ${validation.reason || "Unauthorized command."}`
+      );
+    }
+    const tokens = validation.command.split(/\s+/);
+    const baseBin = tokens[0];
+    executable = process.platform === "win32" && ["npm", "npx", "pnpm", "yarn"].includes(baseBin.toLowerCase()) ? `${baseBin}.cmd` : baseBin;
+    args = tokens.slice(1);
+    displayCommand = validation.command;
+    timeoutMs = options.timeoutMs ?? VERIFY_CMD_TIMEOUT_MS;
+  } else if (options.gate === "check-loc") {
+    const scriptPath = resolvePlaybookScript(resolvedRepo, "check-loc.mjs", options.disablePkgFallback);
+    displayCommand = "playbook check-loc --json";
+    if (!scriptPath) {
+      unavailableReason = "Playbook check-loc script is not installed in node_modules/@gripm/playbook.";
+    } else {
+      executable = process.execPath;
+      args = [scriptPath, "--json"];
+    }
+  } else if (options.gate === "audit-ux") {
+    const scriptPath = resolvePlaybookScript(resolvedRepo, "audit-ux-code.cjs", options.disablePkgFallback);
+    displayCommand = "playbook audit-ux --json";
+    if (!scriptPath) {
+      unavailableReason = "Playbook audit-ux script is not installed in node_modules/@gripm/playbook.";
+    } else {
+      executable = process.execPath;
+      args = [scriptPath, "--json"];
+    }
+  } else if (options.gate === "gate-qa") {
+    const scriptPath = resolvePlaybookScript(resolvedRepo, "gate-qa.mjs", options.disablePkgFallback);
+    displayCommand = `playbook gate-qa ${safeId}`;
+    if (!scriptPath) {
+      unavailableReason = "Playbook gate-qa script is not installed in node_modules/@gripm/playbook.";
+    } else {
+      executable = process.execPath;
+      args = [scriptPath, safeId];
+    }
+  }
+  const startedAt = Date.now();
+  let run;
+  if (unavailableReason) {
+    run = {
+      gate: options.gate,
+      status: "unavailable",
+      exitCode: null,
+      ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs: 0,
+      command: displayCommand,
+      summary: unavailableReason,
+      structured: null,
+      rawOutput: "",
+      truncated: false
+    };
+  } else {
+    const execResult = await spawnCommandBounded(executable, args, resolvedRepo, timeoutMs);
+    const durationMs = Date.now() - startedAt;
+    const structured = tryParseJsonObject(execResult.stdout);
+    const rawCombined = [execResult.stdout.trim(), execResult.stderr.trim()].filter(Boolean).join("\n");
+    const rawOutput = Buffer.byteLength(rawCombined, "utf8") > MAX_RAW_OUTPUT_BYTES ? Buffer.from(rawCombined, "utf8").subarray(0, MAX_RAW_OUTPUT_BYTES).toString("utf8") : rawCombined;
+    const status = execResult.timedOut || execResult.exitCode === null ? "error" : execResult.exitCode === 0 ? "pass" : "fail";
+    run = {
+      gate: options.gate,
+      status,
+      exitCode: execResult.exitCode,
+      ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs,
+      command: displayCommand,
+      summary: buildGateSummary(options.gate, status, execResult.exitCode, structured, execResult.timedOut),
+      structured,
+      rawOutput,
+      truncated: execResult.truncated || rawOutput.length < rawCombined.length
+    };
+  }
+  const existing = readCachedEvidence(resolvedRepo, safeId);
+  const mergedGates = {
+    ...existing?.gates || {},
+    [options.gate]: run
+  };
+  writeCachedEvidence(resolvedRepo, safeId, mergedGates, existing?.acChecks);
+  const evidence = getTaskEvidence(resolvedRepo, safeId, options.claimedBy ?? null);
+  return { run, evidence };
+}
+
+// server/services/acCheckValidator.ts
+import fs18 from "node:fs";
+import path19 from "node:path";
+var ALLOWED_KINDS = ["script", "rule", "gate", "test"];
+var ALLOWED_GATES = /* @__PURE__ */ new Set(["check-loc", "qa"]);
+var SHELL_METACHARS_RE = /[|&;`$()<>\n\r'"]/;
+var WHITESPACE_RE = /\s/;
+var SCRIPT_NAME_RE = /^[a-zA-Z0-9:_\-.]+$/;
+var RULE_ID_RE = /^UX-\d{3}$/;
+var TEST_PATH_RE = /^[a-zA-Z0-9_\-./]+\.(js|mjs|cjs|ts)$/;
+function readPackageScripts(repoPath) {
+  const pkgPath = path19.join(repoPath, "package.json");
+  if (!fs18.existsSync(pkgPath)) return null;
+  try {
+    const parsed = JSON.parse(fs18.readFileSync(pkgPath, "utf8"));
+    if (parsed && typeof parsed.scripts === "object" && parsed.scripts !== null) {
+      return parsed.scripts;
+    }
+    return {};
+  } catch {
+    return null;
+  }
+}
+function validateAcCheck(spec, repoPath) {
+  if (!spec || typeof spec !== "object") {
+    return { valid: false, reason: "Missing declarative check specification." };
+  }
+  if (!ALLOWED_KINDS.includes(spec.kind)) {
+    return {
+      valid: false,
+      reason: `Unsupported check kind '${String(spec.kind)}'. Allowed: ${ALLOWED_KINDS.join(", ")}.`
+    };
+  }
+  if (typeof spec.target !== "string" || !spec.target.trim()) {
+    return { valid: false, reason: "Check target must be a non-empty string." };
+  }
+  const target = spec.target.trim();
+  if (SHELL_METACHARS_RE.test(target)) {
+    return {
+      valid: false,
+      reason: "Check target contains forbidden shell metacharacters."
+    };
+  }
+  if (WHITESPACE_RE.test(target)) {
+    return {
+      valid: false,
+      reason: "Check target must not contain whitespace."
+    };
+  }
+  if (target.includes("..")) {
+    return {
+      valid: false,
+      reason: "Check target must not contain '..' path traversal sequences."
+    };
+  }
+  if (path19.isAbsolute(target) || target.startsWith("/") || target.startsWith("\\") || /^[a-zA-Z]:[/\\]/.test(target)) {
+    return {
+      valid: false,
+      reason: "Check target must not be an absolute path."
+    };
+  }
+  const resolvedRepo = path19.resolve(repoPath);
+  if (spec.kind === "script") {
+    if (!SCRIPT_NAME_RE.test(target)) {
+      return {
+        valid: false,
+        reason: `Invalid npm script name '${target}'.`
+      };
+    }
+    const scripts = readPackageScripts(resolvedRepo);
+    if (!scripts || !Object.prototype.hasOwnProperty.call(scripts, target)) {
+      return {
+        valid: false,
+        reason: `Script '${target}' is not defined in package.json.`
+      };
+    }
+    const cmd = target === "test" ? "npm test" : `npm run ${target}`;
+    const gatekeeper = validateVerifyCommand(cmd, resolvedRepo);
+    if (!gatekeeper.valid) {
+      return {
+        valid: false,
+        reason: gatekeeper.reason || `Script '${target}' rejected by SEC-01 validator.`
+      };
+    }
+    const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
+    const args2 = target === "test" ? ["test"] : ["run", target];
+    return { valid: true, executable: npmBin, args: args2, displayCommand: cmd };
+  }
+  if (spec.kind === "rule") {
+    if (!RULE_ID_RE.test(target)) {
+      return {
+        valid: false,
+        reason: `Invalid UX rule ID '${target}'. Expected uppercase format UX-NNN.`
+      };
+    }
+    return { valid: true, displayCommand: `playbook audit-ux --json (rule:${target})` };
+  }
+  if (spec.kind === "gate") {
+    if (!ALLOWED_GATES.has(target)) {
+      return {
+        valid: false,
+        reason: `Unsupported gate '${target}'. Allowed gates: check-loc, qa.`
+      };
+    }
+    return {
+      valid: true,
+      displayCommand: target === "check-loc" ? "playbook check-loc --json" : "playbook gate-qa"
+    };
+  }
+  if (!TEST_PATH_RE.test(target)) {
+    return {
+      valid: false,
+      reason: `Invalid relative test path '${target}'. Allowed extensions: .js, .mjs, .cjs, .ts.`
+    };
+  }
+  const fullPath = path19.resolve(resolvedRepo, target);
+  const rel = path19.relative(resolvedRepo, fullPath);
+  if (rel.startsWith("..") || path19.isAbsolute(rel)) {
+    return {
+      valid: false,
+      reason: `Test path '${target}' escapes the repository root.`
+    };
+  }
+  if (!fs18.existsSync(fullPath)) {
+    return {
+      valid: false,
+      reason: `Test file '${target}' does not exist in repository.`
+    };
+  }
+  try {
+    const stat = fs18.statSync(fullPath);
+    if (!stat.isFile()) {
+      return {
+        valid: false,
+        reason: `Test path '${target}' is not a regular file.`
+      };
+    }
+    const realRepo = fs18.realpathSync(resolvedRepo);
+    const realTarget = fs18.realpathSync(fullPath);
+    const realRel = path19.relative(realRepo, realTarget);
+    if (realRel.startsWith("..") || path19.isAbsolute(realRel)) {
+      return {
+        valid: false,
+        reason: `Test file '${target}' resolves outside the repository root.`
+      };
+    }
+  } catch {
+    return {
+      valid: false,
+      reason: `Cannot inspect test file '${target}'.`
+    };
+  }
+  const args = target.endsWith(".ts") ? ["--experimental-strip-types", target] : [target];
+  return {
+    valid: true,
+    executable: process.execPath,
+    args,
+    displayCommand: `node ${args.join(" ")}`
+  };
+}
+
+// server/services/acCheckRunner.ts
+var AC_CHECK_TIMEOUT_MS = 2e4;
+var AcCheckValidationError = class extends Error {
+  statusCode;
+  valid = false;
+  rejected;
+  run;
+  constructor(message, statusCode = 400, options) {
+    super(message);
+    this.name = "AcCheckValidationError";
+    this.statusCode = statusCode;
+    this.rejected = options?.rejected ?? false;
+    this.run = options?.run;
+  }
+};
+function capOutput(raw) {
+  if (!raw) return { text: "", truncated: false };
+  if (Buffer.byteLength(raw, "utf8") > MAX_RAW_OUTPUT_BYTES) {
+    return {
+      text: Buffer.from(raw, "utf8").subarray(0, MAX_RAW_OUTPUT_BYTES).toString("utf8"),
+      truncated: true
+    };
+  }
+  return { text: raw, truncated: false };
+}
+function extractUxFindings(structured) {
+  if (!structured) return [];
+  const list = Array.isArray(structured.findings) ? structured.findings : Array.isArray(structured.items) ? structured.items : Array.isArray(structured.violations) ? structured.violations : [];
+  return list.filter((item) => Boolean(item && typeof item === "object"));
+}
+function matchesRuleId(finding, ruleId) {
+  const candidates = [finding.ruleId, finding.rule, finding.id, finding.code];
+  return candidates.some((c5) => typeof c5 === "string" && c5.trim().toUpperCase() === ruleId);
+}
+async function runAcCheck(project, taskId, acIndex, options = {}) {
+  const safeId = assertSafeTaskId(taskId);
+  if (!Number.isInteger(acIndex) || acIndex < 1) {
+    throw new AcCheckValidationError(
+      `Invalid acIndex '${String(acIndex)}'. Must be a positive 1-indexed integer.`,
+      400
+    );
+  }
+  if (!project.repoPath) {
+    throw new AcCheckValidationError("Project has no repository path configured.", 400);
+  }
+  const resolvedRepo = path20.resolve(project.repoPath);
+  let task;
+  try {
+    const lookup = BacklogService.getTask(project, safeId);
+    task = lookup?.found ? lookup.task : null;
+  } catch {
+    task = null;
+  }
+  if (!task) {
+    throw new AcCheckValidationError(`Task '${safeId}' not found.`, 404);
+  }
+  const acList = task.acceptanceCriteriaList || task.acceptanceCriteria || [];
+  const ac = acList.find((item) => item.index === acIndex);
+  if (!ac) {
+    throw new AcCheckValidationError(`Acceptance criterion #${acIndex} not found on task '${safeId}'.`, 400);
+  }
+  if (!ac.check) {
+    throw new AcCheckValidationError(
+      `Acceptance criterion #${acIndex} on task '${safeId}' has no declarative [check: ...] reference.`,
+      400
+    );
+  }
+  const validation = validateAcCheck(ac.check, resolvedRepo);
+  if (!validation.valid) {
+    const reason = validation.reason || "Disallowed check specification.";
+    const rejectedRun = {
+      acIndex,
+      check: ac.check,
+      status: "error",
+      exitCode: null,
+      ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs: 0,
+      command: ac.check.raw || `${ac.check.kind}:${ac.check.target}`,
+      summary: `[SEC-01] Check rejected: ${reason}`,
+      rawOutput: "",
+      truncated: false,
+      valid: false,
+      rejected: true,
+      reason
+    };
+    throw new AcCheckValidationError(rejectedRun.summary, 400, {
+      rejected: true,
+      run: rejectedRun
+    });
+  }
+  const timeoutMs = options.timeoutMs ?? AC_CHECK_TIMEOUT_MS;
+  const claimedBy = typeof task.claimedBy === "string" && task.claimedBy.trim() ? task.claimedBy.trim() : null;
+  const startedAt = Date.now();
+  let run;
+  if (ac.check.kind === "gate") {
+    const gateName = ac.check.target === "check-loc" ? "check-loc" : "gate-qa";
+    const gateOutcome = await runEvidenceGate(resolvedRepo, safeId, {
+      gate: gateName,
+      claimedBy,
+      timeoutMs,
+      disablePkgFallback: options.disablePkgFallback
+    });
+    run = {
+      acIndex,
+      check: ac.check,
+      status: gateOutcome.run.status,
+      exitCode: gateOutcome.run.exitCode,
+      ranAt: gateOutcome.run.ranAt,
+      durationMs: gateOutcome.run.durationMs,
+      command: gateOutcome.run.command,
+      summary: gateOutcome.run.summary,
+      rawOutput: gateOutcome.run.rawOutput,
+      truncated: gateOutcome.run.truncated,
+      valid: true
+    };
+  } else if (ac.check.kind === "rule") {
+    const scriptPath = resolvePlaybookScript(resolvedRepo, "audit-ux-code.cjs", options.disablePkgFallback);
+    const displayCommand = validation.displayCommand || `playbook audit-ux --json (rule:${ac.check.target})`;
+    if (!scriptPath) {
+      run = {
+        acIndex,
+        check: ac.check,
+        status: "unavailable",
+        exitCode: null,
+        ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+        durationMs: 0,
+        command: displayCommand,
+        summary: "Playbook audit-ux script is not installed in node_modules/@gripm/playbook.",
+        rawOutput: "",
+        truncated: false,
+        valid: true
+      };
+    } else {
+      const execResult = await spawnCommandBounded(
+        process.execPath,
+        [scriptPath, "--json"],
+        resolvedRepo,
+        timeoutMs
+      );
+      const durationMs = Date.now() - startedAt;
+      const structured = tryParseJsonObject(execResult.stdout);
+      if (execResult.timedOut) {
+        run = {
+          acIndex,
+          check: ac.check,
+          status: "error",
+          exitCode: execResult.exitCode,
+          ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+          durationMs,
+          command: displayCommand,
+          summary: `Rule ${ac.check.target} timed out before completing.`,
+          rawOutput: capOutput([execResult.stdout.trim(), execResult.stderr.trim()].filter(Boolean).join("\n")).text,
+          truncated: execResult.truncated,
+          valid: true
+        };
+      } else if (structured) {
+        const allFindings = extractUxFindings(structured);
+        const matching = allFindings.filter((f) => matchesRuleId(f, ac.check.target));
+        const status = matching.length === 0 ? "pass" : "fail";
+        const exitCode = matching.length === 0 ? 0 : 1;
+        const formatted = matching.length > 0 ? JSON.stringify(matching, null, 2) : `0 findings for ${ac.check.target} (${allFindings.length} total findings scanned).`;
+        const capped = capOutput(formatted);
+        run = {
+          acIndex,
+          check: ac.check,
+          status,
+          exitCode,
+          ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+          durationMs,
+          command: displayCommand,
+          summary: `Rule ${ac.check.target}: ${matching.length} finding(s) detected.`,
+          rawOutput: capped.text,
+          truncated: execResult.truncated || capped.truncated,
+          valid: true
+        };
+      } else {
+        const combined = [execResult.stdout.trim(), execResult.stderr.trim()].filter(Boolean).join("\n");
+        const capped = capOutput(combined);
+        run = {
+          acIndex,
+          check: ac.check,
+          status: "error",
+          exitCode: execResult.exitCode,
+          ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+          durationMs,
+          command: displayCommand,
+          summary: `Rule ${ac.check.target}: audit-ux did not return valid JSON output.`,
+          rawOutput: capped.text,
+          truncated: execResult.truncated || capped.truncated,
+          valid: true
+        };
+      }
+    }
+  } else {
+    const execResult = await spawnCommandBounded(
+      validation.executable,
+      validation.args,
+      resolvedRepo,
+      timeoutMs
+    );
+    const durationMs = Date.now() - startedAt;
+    const combined = [execResult.stdout.trim(), execResult.stderr.trim()].filter(Boolean).join("\n");
+    const capped = capOutput(combined);
+    const status = execResult.timedOut || execResult.exitCode === null ? "error" : execResult.exitCode === 0 ? "pass" : "fail";
+    const summary = execResult.timedOut ? `${ac.check.kind}:${ac.check.target} timed out before completing.` : status === "pass" ? `${ac.check.kind}:${ac.check.target} passed (exit code 0).` : `${ac.check.kind}:${ac.check.target} failed (exit code ${execResult.exitCode ?? "unknown"}).`;
+    run = {
+      acIndex,
+      check: ac.check,
+      status,
+      exitCode: execResult.exitCode,
+      ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs,
+      command: validation.displayCommand || `${ac.check.kind}:${ac.check.target}`,
+      summary,
+      rawOutput: capped.text,
+      truncated: execResult.truncated || capped.truncated,
+      valid: true
+    };
+  }
+  const existing = readCachedEvidence(resolvedRepo, safeId);
+  const mergedAcChecks = {
+    ...existing?.acChecks || {},
+    [acIndex]: run
+  };
+  writeCachedEvidence(resolvedRepo, safeId, existing?.gates || {}, mergedAcChecks);
+  let acChecked = Boolean(ac.checked);
+  if (options.autoCheck === true && run.status === "pass" && run.exitCode === 0) {
+    if (!ac.checked) {
+      BacklogService.updateTask(project, safeId, { toggleAcIndex: acIndex });
+    }
+    acChecked = true;
+  }
+  const evidence = getTaskEvidence(resolvedRepo, safeId, claimedBy);
+  return { run, evidence, acChecked };
+}
+
+// scripts/cliHelpAgent.js
+function printNextHelp() {
+  console.log(`
+  gripm next - Return highest-priority actionable tasks
+
+  Usage:
+    gripm next [options]
+
+  Options:
+    --status <status>        Filter by status (e.g. draft, doing, review)
+    --priority <priority>    Filter by priority (urgent, high, medium, low)
+    --limit <n>              Maximum number of tasks to return (default: 5)
+    --repo, -r <path>        Target repository root (default: current directory)
+    --json                   Emit compact structured JSON output
+    --help, -h               Show this help
+`);
+}
+function printTaskHelp() {
+  console.log(`
+  gripm task - Read or atomically update a single task
+
+  Usage:
+    gripm task <ID> [--repo <path>] [--json]
+    gripm task update <ID> [options]
+
+  Update Options:
+    --status <status>        New status (draft, doing, review, ready, blocked, dismissed, ideas)
+    --priority <priority>    New priority (urgent, high, medium, low)
+    --title <title>          Updated task title
+    --sprint <name>          Assign sprint
+    --milestone <name>       Assign milestone
+    --claim <agent>          Actor ID to stamp claimed_by (e.g. "claude:dev-1")
+    --check-ac <index>       1-indexed Acceptance Criterion to mark checked (- [x])
+    --check-all-acs          Mark all Acceptance Criteria checked
+    --force                  Bypass Gatekeeper transition checks
+    --repo, -r <path>        Target repository root (default: current directory)
+    --json                   Emit compact structured JSON output
+    --help, -h               Show this help
+`);
+}
+function printEvidenceHelp() {
+  console.log(`
+  gripm evidence - Collect deterministic task or taskless diff evidence
+
+  Usage:
+    gripm evidence <ID> [--repo <path>] [--json]
+    gripm evidence --base <ref> [--repo <path>] [--json]
+    gripm evidence --diff [--base <ref>] [--repo <path>] [--json]
+
+  Description:
+    With a task ID, collects git diff stats, task ACs, cached gate runs, and health summary.
+    In taskless mode (--base <ref> or --diff), collects branch, base ref, changed files,
+    diffstat, and repo health summary without requiring a backlog task file.
+
+  Options:
+    --base <ref>             Git base ref for taskless diff evidence (e.g. main, HEAD~1)
+    --diff                   Run taskless diff evidence (defaults base ref to main or HEAD)
+    --repo, -r <path>        Target repository root (default: current directory)
+    --json                   Emit compact structured JSON output
+    --help, -h               Show this help
+`);
+}
+function printCheckHelp() {
+  console.log(`
+  gripm check - Execute declarative executable AC checks for a task
+
+  Usage:
+    gripm check <ID> [options]
+
+  Description:
+    Runs declarative [check: ...] acceptance criteria checks attached to <ID>.
+    Exits 0 if all checks pass, or 1 if any check fails or the task is missing.
+
+  Options:
+    --ac <index>             Run only a specific 1-indexed Acceptance Criterion check
+    --auto-check             Mark passing ACs as checked (- [x]) automatically
+    --repo, -r <path>        Target repository root (default: current directory)
+    --json                   Emit compact structured JSON output
+    --help, -h               Show this help
+`);
+}
+
+// scripts/cliAgentCommands.ts
+var PRIORITY_RANK = {
+  p0: 0,
+  urgent: 0,
+  critical: 0,
+  p1: 1,
+  high: 1,
+  p2: 2,
+  medium: 2,
+  p3: 3,
+  low: 3
+};
+var ACTIONABLE_STATUS_RANK = {
+  doing: 0,
+  review: 1,
+  draft: 2,
+  blocked: 3
+};
+function getFlagValue2(args, flags) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    for (const flag of flags) {
+      if (arg === flag && args[i + 1] && !args[i + 1].startsWith("-")) {
+        return args[i + 1];
+      }
+      if (arg.startsWith(`${flag}=`)) {
+        return arg.slice(flag.length + 1);
+      }
+    }
+  }
+  return void 0;
+}
+function getPositionalArgs(args, valueFlags) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (valueFlags.has(arg)) {
+      i++;
+      continue;
+    }
+    if (!arg.startsWith("-")) {
+      out.push(arg);
+    }
+  }
+  return out;
+}
+function resolveCliProject(repoArg) {
+  const repoPath = path21.resolve(repoArg || process.cwd());
+  const identity = resolveProjectIdentity(repoPath);
+  const hasMd = fs19.existsSync(path21.join(repoPath, "backlog", "tasks"));
+  const hasJson = fs19.existsSync(path21.join(repoPath, ".gripm", "backlog.json"));
+  return {
+    id: identity.id,
+    name: identity.name,
+    codePrefix: identity.codePrefix,
+    repoPath,
+    storageType: hasMd || !hasJson ? "markdown" : "json",
+    backlogDir: "backlog",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function sortActionableTasks(tasks) {
+  return [...tasks].sort((a, b) => {
+    const pA = PRIORITY_RANK[String(a.priority || "medium").toLowerCase()] ?? 4;
+    const pB = PRIORITY_RANK[String(b.priority || "medium").toLowerCase()] ?? 4;
+    if (pA !== pB) return pA - pB;
+    const sA = ACTIONABLE_STATUS_RANK[String(a.status || "draft").toLowerCase()] ?? 9;
+    const sB = ACTIONABLE_STATUS_RANK[String(b.status || "draft").toLowerCase()] ?? 9;
+    if (sA !== sB) return sA - sB;
+    const idA = String(a.code || a.id || "");
+    const idB = String(b.code || b.id || "");
+    return idA.localeCompare(idB, void 0, { numeric: true });
+  });
+}
+function toCompactTask(task) {
+  const acList = task.acceptanceCriteriaList || task.acceptanceCriteria || [];
+  return {
+    id: task.code || task.id || "",
+    title: task.title || "",
+    status: task.status || "draft",
+    priority: task.priority || "medium",
+    type: task.type || "feature",
+    milestone: task.milestone || task.targetSprint || null,
+    claimedBy: task.claimedBy || null,
+    acDone: acList.filter((a) => a.checked).length,
+    acTotal: acList.length
+  };
+}
+function emitCliError(asJson, message) {
+  if (asJson) {
+    console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+  } else {
+    console.error(`  x ${message}`);
+  }
+  process.exitCode = 1;
+}
+function runNextCommand(args = []) {
+  if (args.includes("--help") || args.includes("-h")) {
+    printNextHelp();
+    return;
+  }
+  const asJson = args.includes("--json");
+  const repoArg = getFlagValue2(args, ["--repo", "-r"]);
+  const statusArg = getFlagValue2(args, ["--status"]);
+  const priorityArg = getFlagValue2(args, ["--priority"]);
+  const limitArg = getFlagValue2(args, ["--limit", "-n"]);
+  let limit = 5;
+  if (limitArg !== void 0) {
+    const parsed = Number.parseInt(limitArg, 10);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      emitCliError(asJson, `Invalid --limit value '${limitArg}'. Must be a positive integer.`);
+      return;
+    }
+    limit = parsed;
+  }
+  const project = resolveCliProject(repoArg);
+  let tasks = BacklogService.listTasks(project, { includeDeleted: false });
+  if (statusArg) {
+    const normStatus = normalizeStatus(statusArg);
+    tasks = tasks.filter((t) => normalizeStatus(t.status || "draft") === normStatus);
+  } else {
+    const actionable = /* @__PURE__ */ new Set(["draft", "doing", "review", "blocked"]);
+    tasks = tasks.filter((t) => actionable.has(normalizeStatus(t.status || "draft")));
+  }
+  if (priorityArg) {
+    const normPriority = normalizePriority(priorityArg);
+    tasks = tasks.filter((t) => normalizePriority(t.priority || "medium") === normPriority);
+  }
+  const ordered = sortActionableTasks(tasks);
+  const sliced = ordered.slice(0, limit).map(toCompactTask);
+  if (asJson) {
+    console.log(JSON.stringify({
+      ok: true,
+      project: { id: project.id, name: project.name, storage: project.storageType },
+      total: ordered.length,
+      showing: sliced.length,
+      items: sliced
+    }, null, 2));
+    return;
+  }
+  if (sliced.length === 0) {
+    console.log("  No actionable tasks found.");
+    return;
+  }
+  console.log(`  Next actionable tasks (${sliced.length}/${ordered.length}):`);
+  for (const item of sliced) {
+    console.log(`  - [${item.id}] (${item.status}/${item.priority}) ${item.title} [${item.acDone}/${item.acTotal} AC]`);
+  }
+}
+function runTaskCommand(args = []) {
+  if (args.includes("--help") || args.includes("-h")) {
+    printTaskHelp();
+    return;
+  }
+  const asJson = args.includes("--json");
+  const repoArg = getFlagValue2(args, ["--repo", "-r"]);
+  const valueFlags = /* @__PURE__ */ new Set([
+    "--repo",
+    "-r",
+    "--status",
+    "--priority",
+    "--title",
+    "-t",
+    "--sprint",
+    "-s",
+    "--milestone",
+    "--claim",
+    "--check-ac"
+  ]);
+  const positionals = getPositionalArgs(args, valueFlags);
+  const cleanPos = positionals[0] === "task" ? positionals.slice(1) : positionals;
+  const project = resolveCliProject(repoArg);
+  if (cleanPos[0] === "update") {
+    const taskId2 = cleanPos[1];
+    if (!taskId2) {
+      emitCliError(asJson, "Usage: gripm task update <ID> [--status ...] [--priority ...] [--claim <agent>] [--check-ac <index>] [--json]");
+      return;
+    }
+    const statusArg = getFlagValue2(args, ["--status"]);
+    const priorityArg = getFlagValue2(args, ["--priority"]);
+    const titleArg = getFlagValue2(args, ["--title", "-t"]);
+    const sprintArg = getFlagValue2(args, ["--sprint", "-s"]);
+    const milestoneArg = getFlagValue2(args, ["--milestone"]);
+    const claimArg = getFlagValue2(args, ["--claim"]);
+    const checkAcArg = getFlagValue2(args, ["--check-ac"]);
+    const checkAllAcs = args.includes("--check-all-acs");
+    const force = args.includes("--force");
+    const updates = {};
+    if (statusArg) updates.status = statusArg;
+    if (priorityArg) updates.priority = priorityArg;
+    if (titleArg) updates.title = titleArg;
+    if (sprintArg) updates.sprint = sprintArg;
+    if (milestoneArg) updates.milestone = milestoneArg;
+    if (claimArg) updates.claimedBy = claimArg;
+    if (checkAllAcs) updates.checkAllAcs = true;
+    try {
+      if (checkAcArg !== void 0) {
+        const idx = Number.parseInt(checkAcArg, 10);
+        if (!Number.isInteger(idx) || idx < 1) {
+          emitCliError(asJson, `Invalid --check-ac index '${checkAcArg}'. Must be a positive integer.`);
+          return;
+        }
+        const current = BacklogService.getTask(project, taskId2).task;
+        const acList = current.acceptanceCriteriaList || current.acceptanceCriteria || [];
+        const targetAc = acList.find((a) => a.index === idx);
+        if (!targetAc) {
+          emitCliError(asJson, `Acceptance criterion #${idx} not found on task '${taskId2}'.`);
+          return;
+        }
+        if (!targetAc.checked) {
+          updates.toggleAcIndex = idx;
+        }
+      }
+      const res = BacklogService.updateTask(project, taskId2, updates, {
+        actorId: claimArg,
+        force
+      });
+      if (asJson) {
+        console.log(JSON.stringify({
+          ok: true,
+          task: res.updatedTask,
+          ...res.warning ? { warning: res.warning } : {}
+        }, null, 2));
+      } else {
+        const updated = res.updatedTask;
+        console.log(`  Updated [${updated.code || updated.id}] (${updated.status}/${updated.priority}) - ${updated.title}`);
+      }
+    } catch (err) {
+      emitCliError(asJson, err instanceof Error ? err.message : String(err));
+    }
+    return;
+  }
+  const taskId = cleanPos[0];
+  if (!taskId) {
+    emitCliError(asJson, "Usage: gripm task <ID> [--json] | gripm task update <ID> [options]");
+    return;
+  }
+  try {
+    const res = BacklogService.getTask(project, taskId);
+    if (asJson) {
+      console.log(JSON.stringify({ ok: true, project: res.project, task: res.task }, null, 2));
+    } else {
+      const t = res.task;
+      const acList = t.acceptanceCriteriaList || t.acceptanceCriteria || [];
+      console.log(`  [${t.code || t.id}] (${t.status}/${t.priority}) - ${t.title}`);
+      if (acList.length > 0) {
+        for (const ac of acList) {
+          console.log(`    ${ac.checked ? "[x]" : "[ ]"} #${ac.index} ${ac.text}`);
+        }
+      }
+    }
+  } catch (err) {
+    emitCliError(asJson, err instanceof Error ? err.message : String(err));
+  }
+}
+async function runCheckCommand(args = []) {
+  if (args.includes("--help") || args.includes("-h")) {
+    printCheckHelp();
+    return;
+  }
+  const asJson = args.includes("--json");
+  const autoCheck = args.includes("--auto-check");
+  const repoArg = getFlagValue2(args, ["--repo", "-r"]);
+  const acArg = getFlagValue2(args, ["--ac"]);
+  const positionals = getPositionalArgs(args, /* @__PURE__ */ new Set(["--repo", "-r", "--ac"]));
+  const taskId = positionals[0] === "check" ? positionals[1] : positionals[0];
+  if (!taskId) {
+    emitCliError(asJson, "Usage: gripm check <ID> [--ac <index>] [--auto-check] [--repo <path>] [--json]");
+    return;
+  }
+  const project = resolveCliProject(repoArg);
+  let task;
+  try {
+    task = BacklogService.getTask(project, taskId).task;
+  } catch (err) {
+    emitCliError(asJson, err instanceof Error ? err.message : String(err));
+    return;
+  }
+  const acList = task.acceptanceCriteriaList || task.acceptanceCriteria || [];
+  const targetIndices = [];
+  if (acArg !== void 0) {
+    const idx = Number.parseInt(acArg, 10);
+    if (!Number.isInteger(idx) || idx < 1) {
+      emitCliError(asJson, `Invalid --ac value '${acArg}'. Must be a positive integer.`);
+      return;
+    }
+    targetIndices.push(idx);
+  } else {
+    for (const ac of acList) {
+      if (ac.check) targetIndices.push(ac.index);
+    }
+  }
+  const results = [];
+  let passed = 0;
+  let failed = 0;
+  for (const acIndex of targetIndices) {
+    try {
+      const outcome = await runAcCheck(project, task.code || task.id || taskId, acIndex, { autoCheck });
+      const ok = outcome.run.status === "pass" && outcome.run.exitCode === 0;
+      if (ok) passed++;
+      else failed++;
+      results.push({
+        acIndex,
+        status: outcome.run.status,
+        exitCode: outcome.run.exitCode,
+        summary: outcome.run.summary,
+        command: outcome.run.command,
+        acChecked: outcome.acChecked
+      });
+    } catch (err) {
+      failed++;
+      const message = err instanceof Error ? err.message : String(err);
+      const run = err instanceof AcCheckValidationError ? err.run : void 0;
+      results.push({
+        acIndex,
+        status: run?.status || "error",
+        exitCode: run?.exitCode ?? 1,
+        summary: message,
+        command: run?.command || "",
+        acChecked: false
+      });
+    }
+  }
+  const allPassed = failed === 0;
+  if (!allPassed) {
+    process.exitCode = 1;
+  }
+  const payload = {
+    ok: allPassed,
+    taskId: task.code || task.id || taskId,
+    totalChecks: results.length,
+    passed,
+    failed,
+    results
+  };
+  if (asJson) {
+    console.log(JSON.stringify(payload, null, 2));
+  } else {
+    console.log(`  AC Checks [${payload.taskId}]: ${passed}/${results.length} passed, ${failed} failed`);
+    for (const r of results) {
+      console.log(`    - AC #${r.acIndex} [${r.status}]: ${r.summary}`);
+    }
+  }
+}
+
+// scripts/cliEvidence.ts
+import fs23 from "node:fs";
+import path25 from "node:path";
+import { execFileSync as execFileSync2 } from "node:child_process";
+
+// server/services/auditService.ts
+init_audit_engine();
+async function scanCodebase2(targetPath, options) {
+  const result = await scanCodebase(targetPath, options);
+  const violations = (result.loc?.violations || []).map(
+    (v) => ({
+      file: v.file,
+      lines: v.lines,
+      status: v.status === "error" ? "error" : "warning"
+    })
+  );
+  const todos = (result.todos || []).map(
+    (t) => ({
+      id: t.id,
+      file: t.file,
+      line: t.line,
+      type: t.type === "FIXME" || t.type === "HACK" || t.type === "BUG" || t.type === "XXX" ? t.type : "TODO",
+      text: t.text,
+      snippet: t.snippet
+    })
+  );
+  return {
+    score: result.score,
+    ...Array.isArray(result.stack) ? { stack: result.stack } : {},
+    summary: {
+      totalFilesScanned: result.summary.totalFilesScanned,
+      locViolationsCount: result.summary.locViolationsCount,
+      suppressionsCount: result.summary.suppressionsCount,
+      todosCount: result.summary.todosCount,
+      testFramework: result.summary.testFramework ?? null,
+      verifyCommand: result.summary.verifyCommand ?? null,
+      ...result.summary.stack !== void 0 ? { stack: result.summary.stack } : {}
+    },
+    rules: result.rules,
+    loc: {
+      maxLines: result.loc.maxLines,
+      warnLines: result.loc.warnLines,
+      violations
+    },
+    quality: {
+      suppressions: result.quality.suppressions || []
+    },
+    todos,
+    tests: {
+      detected: Boolean(result.tests.detected),
+      framework: result.tests.framework ?? null,
+      verifyCommand: result.tests.verifyCommand ?? null,
+      hasTests: Boolean(result.tests.hasTests)
+    }
+  };
+}
+
+// scripts/cliEvidence.ts
+var GIT_TIMEOUT_MS = 5e3;
+var MAX_DIFF_BYTES2 = 24 * 1024;
+var MAX_DIFF_LINES2 = 300;
+function runGit2(repoPath, gitArgs) {
+  try {
+    return execFileSync2("git", gitArgs, {
+      cwd: repoPath,
+      encoding: "utf8",
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: 4 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ASKPASS: "echo",
+        GIT_PAGER: "cat"
+      }
+    });
+  } catch {
+    return null;
+  }
+}
+function getFlagValue3(args, flags) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    for (const flag of flags) {
+      if (arg === flag && args[i + 1] && !args[i + 1].startsWith("-")) {
+        return args[i + 1];
+      }
+      if (arg.startsWith(`${flag}=`)) {
+        return arg.slice(flag.length + 1);
+      }
+    }
+  }
+  return void 0;
+}
+function getPositionalArgs2(args, valueFlags) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (valueFlags.has(arg)) {
+      i++;
+      continue;
+    }
+    if (!arg.startsWith("-")) {
+      out.push(arg);
+    }
+  }
+  return out;
+}
+function parseNumstat(raw, map) {
+  if (!raw) return;
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = line.split("	");
+    if (parts.length < 3) continue;
+    const ins = parts[0] === "-" ? 0 : Number.parseInt(parts[0], 10) || 0;
+    const del = parts[1] === "-" ? 0 : Number.parseInt(parts[1], 10) || 0;
+    const filePath = parts.slice(2).join("	").trim();
+    if (!filePath) continue;
+    const existing = map.get(filePath);
+    if (existing) {
+      existing.insertions += ins;
+      existing.deletions += del;
+    } else {
+      map.set(filePath, { path: filePath, status: "modified", insertions: ins, deletions: del });
+    }
+  }
+}
+function mapStatusCode(xy) {
+  if (xy === "??") return "untracked";
+  if (xy.includes("R")) return "renamed";
+  if (xy.includes("D")) return "deleted";
+  if (xy.includes("A")) return "added";
+  return "modified";
+}
+function capDiff(raw) {
+  if (!raw) return { snippet: "", truncated: false };
+  let truncated = false;
+  let text = raw;
+  const lines = text.split(/\r?\n/);
+  if (lines.length > MAX_DIFF_LINES2) {
+    text = lines.slice(0, MAX_DIFF_LINES2).join("\n");
+    truncated = true;
+  }
+  if (Buffer.byteLength(text, "utf8") > MAX_DIFF_BYTES2) {
+    text = Buffer.from(text, "utf8").subarray(0, MAX_DIFF_BYTES2).toString("utf8");
+    truncated = true;
+  }
+  return { snippet: text, truncated };
+}
+function refExists(repoPath, ref) {
+  return runGit2(repoPath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) !== null;
+}
+function resolveDefaultBaseRef(repoPath) {
+  for (const candidate of ["main", "master", "HEAD"]) {
+    if (refExists(repoPath, candidate)) return candidate;
+  }
+  return null;
+}
+async function collectHealthSummary(repoPath) {
+  try {
+    const report = await scanCodebase2(repoPath);
+    return {
+      score: report.score,
+      totalFilesScanned: report.summary.totalFilesScanned,
+      locViolationsCount: report.summary.locViolationsCount,
+      suppressionsCount: report.summary.suppressionsCount,
+      todosCount: report.summary.todosCount,
+      testFramework: report.summary.testFramework
+    };
+  } catch {
+    return null;
+  }
+}
+async function collectTasklessEvidence(repoPath, explicitBase) {
+  const resolvedRepo = path25.resolve(repoPath);
+  const inside = runGit2(resolvedRepo, ["rev-parse", "--is-inside-work-tree"]);
+  if (!inside || inside.trim() !== "true") {
+    throw new Error(`Directory is not a git repository: ${resolvedRepo}`);
+  }
+  let baseRef = null;
+  if (explicitBase) {
+    if (!refExists(resolvedRepo, explicitBase)) {
+      throw new Error(`Base git ref '${explicitBase}' does not exist in ${resolvedRepo}.`);
+    }
+    baseRef = explicitBase;
+  } else {
+    baseRef = resolveDefaultBaseRef(resolvedRepo);
+  }
+  const branch = runGit2(resolvedRepo, ["rev-parse", "--abbrev-ref", "HEAD"])?.trim() || runGit2(resolvedRepo, ["symbolic-ref", "--short", "HEAD"])?.trim() || null;
+  const fileMap = /* @__PURE__ */ new Map();
+  if (baseRef && baseRef !== "HEAD") {
+    parseNumstat(runGit2(resolvedRepo, ["diff", "--numstat", `${baseRef}...HEAD`]), fileMap);
+  }
+  parseNumstat(runGit2(resolvedRepo, ["diff", "--cached", "--numstat"]), fileMap);
+  parseNumstat(runGit2(resolvedRepo, ["diff", "--numstat"]), fileMap);
+  const porcelain = runGit2(resolvedRepo, ["status", "--porcelain"]);
+  if (porcelain) {
+    for (const line of porcelain.split(/\r?\n/)) {
+      if (line.length < 4) continue;
+      const xy = line.slice(0, 2);
+      const rawFile = line.slice(3).trim();
+      const arrowIdx = rawFile.indexOf(" -> ");
+      const filePath = arrowIdx !== -1 ? rawFile.slice(arrowIdx + 4) : rawFile;
+      const status = mapStatusCode(xy);
+      const existing = fileMap.get(filePath);
+      if (existing) {
+        existing.status = status;
+      } else {
+        fileMap.set(filePath, { path: filePath, status, insertions: 0, deletions: 0 });
+      }
+    }
+  }
+  const files = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path));
+  let insertions = 0;
+  let deletions = 0;
+  for (const f of files) {
+    insertions += f.insertions;
+    deletions += f.deletions;
+  }
+  const parts = [];
+  if (baseRef && baseRef !== "HEAD") {
+    const branchDiff = runGit2(resolvedRepo, ["diff", "--no-color", `${baseRef}...HEAD`])?.trim();
+    if (branchDiff) parts.push(branchDiff);
+  }
+  const staged = runGit2(resolvedRepo, ["diff", "--cached", "--no-color"])?.trim();
+  const unstaged = runGit2(resolvedRepo, ["diff", "--no-color"])?.trim();
+  if (staged) parts.push(staged);
+  if (unstaged) parts.push(unstaged);
+  const { snippet, truncated } = capDiff(parts.join("\n"));
+  const health = await collectHealthSummary(resolvedRepo);
+  return {
+    ok: true,
+    mode: "taskless",
+    repoPath: resolvedRepo,
+    branch,
+    baseRef,
+    changedFiles: files.map((f) => f.path),
+    diffstat: {
+      totalFiles: files.length,
+      insertions,
+      deletions,
+      files
+    },
+    diffSnippet: snippet,
+    truncated,
+    health,
+    collectedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function buildProjectMeta(repoPath) {
+  const identity = resolveProjectIdentity(repoPath);
+  const hasMd = fs23.existsSync(path25.join(repoPath, "backlog", "tasks"));
+  const hasJson = fs23.existsSync(path25.join(repoPath, ".gripm", "backlog.json"));
+  return {
+    id: identity.id,
+    name: identity.name,
+    codePrefix: identity.codePrefix,
+    repoPath,
+    storageType: hasMd || !hasJson ? "markdown" : "json",
+    backlogDir: "backlog",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+async function runEvidenceCommand(args = []) {
+  if (args.includes("--help") || args.includes("-h")) {
+    printEvidenceHelp();
+    return;
+  }
+  const asJson = args.includes("--json");
+  const repoArg = getFlagValue3(args, ["--repo", "-r"]);
+  const baseArg = getFlagValue3(args, ["--base"]);
+  const diffMode = args.includes("--diff");
+  const repoPath = path25.resolve(repoArg || process.cwd());
+  const positionals = getPositionalArgs2(args, /* @__PURE__ */ new Set(["--repo", "-r", "--base"]));
+  const taskId = positionals[0] === "evidence" ? positionals[1] : positionals[0];
+  const emitError = (message) => {
+    if (asJson) {
+      console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+    } else {
+      console.error(`  x ${message}`);
+    }
+    process.exitCode = 1;
+  };
+  try {
+    if (baseArg || diffMode || !taskId) {
+      const payload2 = await collectTasklessEvidence(repoPath, baseArg);
+      if (asJson) {
+        console.log(JSON.stringify(payload2, null, 2));
+      } else {
+        console.log(`  Evidence (taskless) - branch: ${payload2.branch || "detached"}, base: ${payload2.baseRef || "working-tree"}`);
+        console.log(`  Files changed: ${payload2.diffstat.totalFiles} (+${payload2.diffstat.insertions} / -${payload2.diffstat.deletions})`);
+        if (payload2.health) {
+          console.log(`  Health score: ${payload2.health.score}/100 (LOC violations: ${payload2.health.locViolationsCount})`);
+        }
+      }
+      return;
+    }
+    const project = buildProjectMeta(repoPath);
+    const lookup = BacklogService.getTask(project, taskId);
+    const task = lookup.task;
+    const claimedBy = typeof task?.claimedBy === "string" ? task.claimedBy : null;
+    const evidence = getTaskEvidence(repoPath, task.code || task.id || taskId, claimedBy);
+    const health = await collectHealthSummary(repoPath);
+    const acList = task.acceptanceCriteriaList || task.acceptanceCriteria || [];
+    const payload = {
+      ok: true,
+      mode: "task",
+      task: {
+        id: task.code || task.id,
+        title: task.title,
+        status: task.status,
+        priority: task.priority,
+        claimedBy,
+        acDone: acList.filter((a) => a.checked).length,
+        acTotal: acList.length,
+        acceptanceCriteria: acList
+      },
+      evidence,
+      health
+    };
+    if (asJson) {
+      console.log(JSON.stringify(payload, null, 2));
+    } else {
+      console.log(`  Evidence [${payload.task.id}] (${payload.task.status}) - ${payload.task.title}`);
+      console.log(`  Branch: ${evidence.git.branch || "n/a"} | Files: ${evidence.git.totalFiles} (+${evidence.git.insertions}/-${evidence.git.deletions})`);
+      console.log(`  ACs: ${payload.task.acDone}/${payload.task.acTotal} | Cached gates: ${Object.keys(evidence.gates || {}).length}`);
+      if (health) {
+        console.log(`  Health score: ${health.score}/100`);
+      }
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    emitError(message);
+  }
+}
+
 // scripts/gripm-cli.ts
 var __filename5 = fileURLToPath4(import.meta.url);
-var __dirname4 = path20.dirname(__filename5);
-var ROOT_DIR = path20.resolve(__dirname4, "..");
+var __dirname4 = path26.dirname(__filename5);
+var ROOT_DIR = path26.resolve(__dirname4, "..");
 function getRegistry() {
   const reg = loadRegistryFile(ROOT_DIR);
   if (!reg || !Array.isArray(reg.projects)) {
@@ -6072,7 +7716,7 @@ function getProject(projectId) {
     if (found) return found;
   }
   const cwd = process.cwd();
-  const matched = registry.projects.find((p) => p.repoPath && path20.normalize(p.repoPath) === path20.normalize(cwd));
+  const matched = registry.projects.find((p) => p.repoPath && path26.normalize(p.repoPath) === path26.normalize(cwd));
   if (matched) {
     const identity = resolveProjectIdentity(matched.repoPath || cwd);
     return {
@@ -6082,8 +7726,8 @@ function getProject(projectId) {
       codePrefix: identity.codePrefix || matched.codePrefix
     };
   }
-  const hasMdBacklog = fs19.existsSync(path20.join(cwd, "backlog/tasks"));
-  const hasJsonBacklog = fs19.existsSync(path20.join(cwd, ".gripm/backlog.json"));
+  const hasMdBacklog = fs24.existsSync(path26.join(cwd, "backlog/tasks"));
+  const hasJsonBacklog = fs24.existsSync(path26.join(cwd, ".gripm/backlog.json"));
   if (hasMdBacklog || hasJsonBacklog) {
     const identity = resolveProjectIdentity(cwd);
     return {
@@ -6119,7 +7763,7 @@ function loadTasks(project, options = {}) {
           if (tabIdx === -1) continue;
           const meta = chunk.slice(0, tabIdx).trim().split(/\s+/);
           const relPath = chunk.slice(tabIdx + 1);
-          entries.push({ sha: meta[1], relPath, file: path20.basename(relPath) });
+          entries.push({ sha: meta[1], relPath, file: path26.basename(relPath) });
         }
         entries.sort((a, b) => a.file.localeCompare(b.file, void 0, { numeric: true }));
         const res = spawnSync2("git", ["cat-file", "--batch"], {
@@ -6206,6 +7850,22 @@ ${c4.bold("Filters:")}
 }
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "next") {
+    runNextCommand(args.slice(1));
+    return;
+  }
+  if (args[0] === "task") {
+    runTaskCommand(args.slice(1));
+    return;
+  }
+  if (args[0] === "evidence") {
+    await runEvidenceCommand(args.slice(1));
+    return;
+  }
+  if (args[0] === "check") {
+    await runCheckCommand(args.slice(1));
+    return;
+  }
   if (args[0] === "archive") {
     runArchiveCommand(args.slice(1));
     return;
@@ -6256,12 +7916,12 @@ async function main() {
       description: t.description || "",
       acceptanceCriteria: t.acceptanceCriteria || []
     }));
-    const exportPath = path20.join(project.repoPath || process.cwd(), "BACKLOG.md");
+    const exportPath = path26.join(project.repoPath || process.cwd(), "BACKLOG.md");
     if (args.includes("--check")) {
       let existing = "";
       if (isStaged) {
         try {
-          existing = execFileSync("git", ["show", ":BACKLOG.md"], {
+          existing = execFileSync3("git", ["show", ":BACKLOG.md"], {
             cwd: project.repoPath || process.cwd(),
             encoding: "utf8",
             stdio: ["pipe", "pipe", "pipe"]
@@ -6271,7 +7931,7 @@ async function main() {
           process.exit(1);
         }
       } else {
-        existing = fs19.existsSync(exportPath) ? fs19.readFileSync(exportPath, "utf8") : "";
+        existing = fs24.existsSync(exportPath) ? fs24.readFileSync(exportPath, "utf8") : "";
       }
       const normalizeLf = (s) => s.replace(/\r\n/g, "\n").trim();
       const stripDateHeader = (s) => s.replace(/^> Consolidado generado el \d{4}-\d{2}-\d{2} por gripm( ⚡)?\n?/m, "");

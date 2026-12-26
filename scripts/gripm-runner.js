@@ -21,6 +21,9 @@ import { runMcpMultiHarnessSetup } from './init/mcpSetup.js';
 import { runAddCommand, printAddHelp } from './cliAdd.ts';
 import { runExportCommand, printExportHelp } from './cliExport.ts';
 import { runArchiveCommand, printArchiveHelp } from './cliArchive.ts';
+import { runCheckCommand, runNextCommand, runTaskCommand } from './cliAgentCommands.ts';
+import { runEvidenceCommand } from './cliEvidence.ts';
+import { printCheckHelp, printEvidenceHelp, printNextHelp, printTaskHelp } from './cliHelpAgent.js';
 import { printAuditHelp, printInitHelp, printMainHelp, printMcpHelp, printPlaybookHelp, printImportHelp } from './cliHelp.js';
 import { runImportCommand } from './cliImport.js';
 import { runInitSubcommand } from './cliInitDispatch.js';
@@ -84,7 +87,15 @@ async function main() {
     '--preset',
     '--max', '--max-lines',
     '--warn', '--warn-lines',
-    '--exclude'
+    '--exclude',
+    '--status',
+    '--limit', '-n',
+    '--claim',
+    '--check-ac',
+    '--base',
+    '--ac',
+    '--milestone',
+    '--tools'
   ]);
 
   const nonFlagArgs = [];
@@ -99,7 +110,8 @@ async function main() {
   }
 
   const command = nonFlagArgs[0];
-  if (command && !['init', 'archive', 'mcp', 'playbook', 'help', 'import', 'add', 'audit', 'export'].includes(command)) {
+  const KNOWN_COMMANDS = ['init', 'archive', 'mcp', 'playbook', 'help', 'import', 'add', 'audit', 'export', 'next', 'task', 'evidence', 'check'];
+  if (command && !KNOWN_COMMANDS.includes(command)) {
     console.error(`Unknown command: "${command}". Run "gripm --help" to see available commands.`);
     process.exitCode = 1;
     return;
@@ -107,41 +119,40 @@ async function main() {
 
   // Handle 'help' subcommand alias
   if (command === 'help') {
-    const sub = nonFlagArgs[1];
-    if (sub === 'init') {
-      printInitHelp();
-      process.exit(0);
-    }
-    if (sub === 'archive') {
-      printArchiveHelp();
-      process.exit(0);
-    }
-    if (sub === 'audit') {
-      printAuditHelp();
-      process.exit(0);
-    }
-    if (sub === 'add') {
-      printAddHelp();
-      process.exit(0);
-    }
-    if (sub === 'export') {
-      printExportHelp();
-      process.exit(0);
-    }
-    if (sub === 'mcp') {
-      printMcpHelp();
-      process.exit(0);
-    }
-    if (sub === 'playbook') {
-      printPlaybookHelp();
-      process.exit(0);
-    }
-    if (sub === 'import') {
-      printImportHelp();
-      process.exit(0);
-    }
-    printMainHelp();
+    const helpPrinters = {
+      init: printInitHelp,
+      archive: printArchiveHelp,
+      audit: printAuditHelp,
+      add: printAddHelp,
+      export: printExportHelp,
+      mcp: printMcpHelp,
+      playbook: printPlaybookHelp,
+      import: printImportHelp,
+      next: printNextHelp,
+      task: printTaskHelp,
+      evidence: printEvidenceHelp,
+      check: printCheckHelp,
+    };
+    (helpPrinters[nonFlagArgs[1]] || printMainHelp)();
     process.exit(0);
+  }
+
+  // DEV-425: Agent-first JSON CLI subcommands
+  if (command === 'next') {
+    runNextCommand(args);
+    return;
+  }
+  if (command === 'task') {
+    runTaskCommand(args);
+    return;
+  }
+  if (command === 'evidence') {
+    await runEvidenceCommand(args);
+    return;
+  }
+  if (command === 'check') {
+    await runCheckCommand(args);
+    return;
   }
 
   // DEV-354: Handle 'audit' subcommand

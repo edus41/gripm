@@ -14,6 +14,8 @@ import { loadRegistryFile, resolveProjectIdentity } from './registryConfig.js';
 import { BacklogService } from '../server/services/backlogService.ts';
 import { atomicWriteFileSync } from '../server/services/atomicWrite.ts';
 import { runArchiveCommand } from './cliArchive.ts';
+import { runCheckCommand, runNextCommand, runTaskCommand } from './cliAgentCommands.ts';
+import { runEvidenceCommand } from './cliEvidence.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -189,6 +191,12 @@ ${c.bold('Filters:')}
 
 async function main() {
   const args = process.argv.slice(2);
+
+  // DEV-425: Agent-first JSON CLI subcommands
+  if (args[0] === 'next') { runNextCommand(args.slice(1)); return; }
+  if (args[0] === 'task') { runTaskCommand(args.slice(1)); return; }
+  if (args[0] === 'evidence') { await runEvidenceCommand(args.slice(1)); return; }
+  if (args[0] === 'check') { await runCheckCommand(args.slice(1)); return; }
 
   // DEV-422: Support 'archive' subcommand in gripm-cli
   if (args[0] === 'archive') {

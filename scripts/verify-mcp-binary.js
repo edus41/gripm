@@ -64,7 +64,7 @@ fs.writeFileSync(
   'utf8'
 );
 
-const child = spawn(process.execPath, [binaryPath, '--repo', tmpRepo], {
+const child = spawn(process.execPath, [binaryPath, '--tools', 'full', '--repo', tmpRepo], {
   stdio: ['pipe', 'pipe', 'inherit']
 });
 
