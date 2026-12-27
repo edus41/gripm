@@ -14,13 +14,60 @@ on:
         default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changed scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code_changed: ${{ steps.filter.outputs.code_changed }}
+      ui_changed: ${{ steps.filter.outputs.ui_changed }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Classify diff scope
+        id: filter
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref }}" = "refs/heads/main" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            echo "ui_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE_SHA="${{ github.event.before }}"
+          fi
+
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+            echo "ui_changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          if echo "$CHANGED" | grep -qvE '^(backlog/|docs/|\.agents/|[^/]+\.md$)'; then
+            echo "code_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code_changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$CHANGED" | grep -qE '^(src/|server/|bin/|public/|index\.html|vite|package(-lock)?\.json|scripts/test-ui-smoke\.js|\.github/workflows/ci\.yml)'; then
+            echo "ui_changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ui_changed=false" >> "$GITHUB_OUTPUT"
+          fi
   verify:
     name: Verify (ubuntu-latest, Node 22.x)
     runs-on: ubuntu-latest
@@ -72,6 +119,8 @@ jobs:
 
   verify-windows:
     name: Verify (windows-latest, Node 22.x)
+    needs: [changes]
+    if: needs.changes.outputs.code_changed == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -119,6 +168,8 @@ jobs:
 
   ui-smoke:
     name: Browser smoke test
+    needs: [changes]
+    if: needs.changes.outputs.ui_changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

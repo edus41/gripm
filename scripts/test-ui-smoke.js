@@ -89,7 +89,7 @@ try {
       theme: 'dark',
       density: 'comfortable',
       methodology: 'scrumban',
-      enabledTabs: { kanban: true, sprint: true, release: true }
+      enabledTabs: { kanban: true, sprint: true, release: true, metrics: true }
     }, null, 2)
   );
   const port = await reservePort();
@@ -113,7 +113,8 @@ try {
   serverProcess.stderr.setEncoding('utf8').on('data', (chunk) => serverOutput.push(chunk));
 
   await waitForServer(url);
-  browser = await chromium.launch({ headless: true });
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
+  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
   const page = await browser.newPage();
   const pageErrors = [];
   const consoleErrors = [];
@@ -208,12 +209,50 @@ try {
   assert.ok(!fs.readFileSync(persistedRelatedTask, 'utf8').includes('parent:'),
     'The relationship summary should remove a resolved or unresolved parent link with a single action');
 
+  // Flow 2: FilterBar search + AdvancedFiltersPopover
+  const searchInput = page.getByPlaceholder(/Search|Buscar/i).first();
+  await searchInput.fill(editedTaskTitle);
+  await page.getByRole('button', { name: new RegExp(editedTaskTitle) }).first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: new RegExp(relatedTaskTitle) }).waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: /Clear search|Limpiar búsqueda/i }).click();
+  await page.getByRole('button', { name: new RegExp(relatedTaskTitle) }).first().waitFor({ state: 'visible' });
+
+  await page.getByRole('button', { name: /^(Filters|Filtros)$/i }).click();
+  const popover = page.locator('.filters-popover');
+  await popover.waitFor({ state: 'visible' });
+  await popover.getByRole('button', { name: /Epic|Épica/i }).first().click();
+  await page.getByRole('button', { name: new RegExp(editedTaskTitle) }).first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: new RegExp(relatedTaskTitle) }).waitFor({ state: 'hidden' });
+  await popover.getByRole('button', { name: /Epic|Épica/i }).first().click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: new RegExp(relatedTaskTitle) }).first().waitFor({ state: 'visible' });
+
+  // Flow 3: Command Palette modal (Ctrl+K)
+  await page.keyboard.press('Control+k');
+  const paletteDialog = page.getByRole('dialog', { name: /Command Palette|Paleta de comandos/i });
+  await paletteDialog.waitFor({ state: 'visible' });
+  const paletteInput = paletteDialog.getByPlaceholder(/Search tasks|Buscar tareas/i).first();
+  await paletteInput.fill(editedTaskTitle);
+  await paletteDialog.getByText(editedTaskTitle, { exact: false }).first().waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await paletteDialog.waitFor({ state: 'hidden' });
+
+  // Flow 4: Metrics & Release views (major refactored surfaces)
+  await page.getByRole('button', { name: /^(Metrics|Métricas)$/i }).first().click();
+  await page.getByText(/Total|Velocity|Completion|Completadas|Distribución|Distribution|Throughput|Cycle/i).first().waitFor({ state: 'visible' });
+
+  await page.getByRole('button', { name: /^(Releases|Versiones)$/i }).first().click();
+  await page.getByText(/Release|Versión|Versiones|Unreleased|Sin publicar|New Release|Nueva Versión/i).first().waitFor({ state: 'visible' });
+
+  await page.getByRole('button', { name: /^(Board|Tablero|Kanban)$/ }).first().click();
+  await page.getByRole('button', { name: new RegExp(editedTaskTitle) }).first().waitFor({ state: 'visible' });
+
   assert.strictEqual(await page.getByText(/Error al inicializar la interfaz de gripm|Rendered more hooks than during the previous render/).count(), 0,
     'The fatal-render ErrorBoundary must not be shown');
   assert.deepEqual(pageErrors, [], `Browser page errors: ${pageErrors.join('; ')}`);
   assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join('; ')}`);
 
-  console.log('✅ UI smoke: logo, immediate editing, quick relation removal, and resolved/unresolved hierarchy in Kanban and backlog all verified');
+  console.log('✅ UI smoke: Kanban, editing, relations, filters + popover, command palette, sprint/backlog, metrics, and releases all verified');
 } finally {
   await browser?.close();
   if (serverProcess && serverProcess.exitCode === null) {
