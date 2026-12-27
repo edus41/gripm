@@ -11,7 +11,7 @@ entrada, modificar `releases.json` y ejecutar `npm run changelog`.
 
 ## [Unreleased]
 
-En preparación: `1.15.1`.
+En preparación: `1.16.0`.
 
 ---
 
