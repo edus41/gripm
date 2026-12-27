@@ -11,7 +11,24 @@ entrada, modificar `releases.json` y ejecutar `npm run changelog`.
 
 ## [Unreleased]
 
-En preparación: `1.16.0`.
+---
+
+## [1.16.0] - 2026-12-27 - Agent-First JSON CLI, Slim Default MCP, Taskless Evidence, and 100/100 Codebase Health
+
+### Highlights
+*Version 1.16.0 cuts agent context overhead dramatically with a compact CLI-first `--json` surface and a 6-tool slim MCP server by default, adds taskless diff evidence for PR-first workflows, and brings the entire Gripm Board codebase to a 100/100 modular health score with zero untyped `any` annotations and zero toolchain vulnerabilities.*
+
+### Added
+- **Agent-First JSON CLI & Taskless Diff Evidence:** Added structured `--json` subcommands (`gripm next`, `gripm task <ID>`, `gripm task update <ID>`, `gripm evidence [<ID>|--base <ref>|--diff]`, `gripm check <ID>`) with predictable exit codes so coding agents can operate Gripm in ~200 tokens without requiring an MCP server or mandatory backlog tickets for quick fixes.
+- **Slim Default MCP Server (6 Core Tools + Full Opt-In):** `gripm-mcp` now exposes 6 high-level tools by default (`gripm_open_board`, `gripm_task`, `gripm_review`, `gripm_context`, `gripm_release`, `gripm_retro`) to prevent MCP tool bloat in agent context windows. Pass `--tools full` or `GRIPM_MCP_TOOLS=full` to list all 27 classic tools; every classic tool remains callable via `tools/call` for 100% backwards compatibility.
+
+### Improved
+- **Modular Codebase & 100/100 Health Score:** Split 30 oversized modules across `server/`, `scripts/`, and `src/` into cohesive units under 500 lines of code, clearing LOC and UX baseline debt while adding `npm run audit:repo` for ongoing health verification.
+- **Strict Frontend Type Safety:** Replaced all 117 untyped `any` annotations across 40 frontend files with strict domain types and a centralized `getErrorMessage` helper for safe `unknown` error handling.
+- **CLI-First Documentation Parity & Upstream UX Audit:** Synchronized `README.md`, `README.es.md`, `llms.txt`, `public/llms.txt`, `.agents/skills/gripm/SKILL.md`, and `AGENTS.md` with the CLI-first and slim MCP architecture, upgraded `@gripm/playbook` from npm with zero local fork overrides, and added regression coverage for static UX rules.
+
+### Security & Quality
+- **Zero-Vulnerability Toolchain & Documentation:** Verified `npm audit --audit-level=low` reports zero vulnerabilities across Vite and Tailwind CSS dependencies, confirmed standalone runtime binaries remain zero-dependency, and documented the build toolchain audit surface in `SECURITY.md`.
 
 ---
 

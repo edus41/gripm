@@ -1,7 +1,8 @@
 ---
 id: DEV-427
 title: "Align README, llms.txt, SKILL.md, and AGENTS.md with CLI-first + slim MCP reality and add docs parity test"
-status: ready
+status: done
+releasedAt: "v1.16.0"
 claimed_by: "antigravity:35bf2ca6-601a-4b85-9298-23f9fac351c5"
 created_date: '2026-12-26'
 updated_date: '2026-12-26'

@@ -1,7 +1,8 @@
 ---
 id: DEV-167
 title: "Erradicación de 52 any en src/ y Alineación Estricta con Skill Principal Engineer"
-status: ready
+status: done
+releasedAt: "v1.16.0"
 claimed_by: "antigravity:35bf2ca6-601a-4b85-9298-23f9fac351c5"
 created_date: '2026-10-04'
 updated_date: '2026-12-26'

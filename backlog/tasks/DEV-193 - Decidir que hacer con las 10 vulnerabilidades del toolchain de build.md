@@ -1,7 +1,8 @@
 ---
 id: DEV-193
 title: "Decidir qué hacer con las 10 vulnerabilidades del toolchain de build"
-status: ready
+status: done
+releasedAt: "v1.16.0"
 claimed_by: "antigravity:35bf2ca6-601a-4b85-9298-23f9fac351c5"
 created_date: '2026-10-06'
 updated_date: '2026-12-26'

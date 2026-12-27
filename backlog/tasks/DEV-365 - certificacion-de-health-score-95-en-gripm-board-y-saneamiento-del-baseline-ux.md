@@ -1,7 +1,8 @@
 ---
 id: DEV-365
 title: "Certificacion de Health Score >= 95/100 en Gripm Board y saneamiento del baseline UX"
-status: ready
+status: done
+releasedAt: "v1.16.0"
 claimed_by: "antigravity:35bf2ca6-601a-4b85-9298-23f9fac351c5"
 created_date: '2026-11-02'
 updated_date: '2026-12-26'

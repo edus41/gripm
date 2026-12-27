@@ -5,7 +5,7 @@
     "version": "1.16.0",
     "date": "2026-12-27",
     "targetDate": "2026-12-27",
-    "status": "unreleased",
+    "status": "released",
     "title": "v1.16.0 - Agent-First JSON CLI, Slim Default MCP, Taskless Evidence, and 100/100 Codebase Health",
     "summary": "Minor release 1.16.0 of Gripm Board: introduces a compact agent-first JSON CLI (next, task, evidence, check) with taskless diff evidence, switches gripm-mcp to a 6-tool slim surface by default with --tools full opt-in and full backwards compatibility, aligns README, llms.txt, SKILL.md, and AGENTS.md with CLI-first reality, modularizes all oversized modules under 500 LOC (100/100 health score), eliminates all untyped any annotations in src/, aligns static UX auditing with upstream @gripm/playbook, and verifies a zero-vulnerability build toolchain.",
     "scopeNotes": "Minor release 1.16.0: agent-first JSON CLI and taskless evidence, slim 6-tool default MCP with backwards-compatible dispatcher, docs parity, 100/100 modular health score, zero untyped any in src/, upstream Playbook UX audit parity, and zero-vulnerability toolchain.",

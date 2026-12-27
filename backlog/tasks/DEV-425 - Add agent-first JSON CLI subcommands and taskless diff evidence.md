@@ -1,7 +1,8 @@
 ---
 id: DEV-425
 title: "Add agent-first JSON CLI subcommands (next, task, evidence, check) and taskless diff evidence"
-status: ready
+status: done
+releasedAt: "v1.16.0"
 claimed_by: "antigravity:35bf2ca6-601a-4b85-9298-23f9fac351c5"
 created_date: '2026-12-26'
 updated_date: '2026-12-26'
