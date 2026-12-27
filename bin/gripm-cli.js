@@ -174,6 +174,8 @@ function runCli(argv = process.argv.slice(2)) {
   let warnLines = DEFAULT_WARN_LINES;
   let formatJson = false;
   let strict = false;
+  let updateBaseline = false;
+  let ratchet = false;
   const excludes = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -197,6 +199,10 @@ function runCli(argv = process.argv.slice(2)) {
       excludes.push(argv[++i]);
     } else if (arg === "--strict") {
       strict = true;
+    } else if (arg === "--update-baseline") {
+      updateBaseline = true;
+    } else if (arg === "--ratchet") {
+      ratchet = true;
     } else if (arg === "--json" || arg === "--format=json" || arg === "--format" && argv[i + 1] === "json") {
       if (arg === "--format") i += 1;
       formatJson = true;
@@ -211,6 +217,8 @@ Options:
   --src, --path <target>      File or directory to scan (single file or subdirectory)
   --exclude <pattern>         Exclude file or directory pattern (repeatable)
   --strict                    Exit 1 if any file reaches or exceeds limit (default: advisory exit 0)
+  --update-baseline           Record current >= warnLines files into .gripm/loc-baseline.json
+  --ratchet                   Fail (exit 1) if any baselined file grew or any new file crossed warnLines
   --json                      Output results as JSON
   --help, -h                  Show this help message
 `);
@@ -228,6 +236,57 @@ Options:
     exclude: excludes,
     strict
   });
+  const baselinePath = path6.join(result.root, ".gripm", "loc-baseline.json");
+  const trackedEntries = [...result.violations, ...result.warnings];
+  if (updateBaseline) {
+    const filesMap = {};
+    for (const entry of trackedEntries) {
+      filesMap[entry.file] = entry.lines;
+    }
+    fs5.mkdirSync(path6.dirname(baselinePath), { recursive: true });
+    fs5.writeFileSync(
+      baselinePath,
+      `${JSON.stringify({ warnLines: result.warnLines, maxLines: result.maxLines, files: filesMap }, null, 2)}
+`,
+      "utf8"
+    );
+    console.log(`
+  ${c.green("\u2714")} Updated LOC baseline at ${c.cyan(".gripm/loc-baseline.json")} (${Object.keys(filesMap).length} tracked file(s)).
+`);
+    process.exit(0);
+  }
+  if (ratchet) {
+    if (!fs5.existsSync(baselinePath)) {
+      console.error(`
+  ${c.red("\u2716")} LOC ratchet failed: missing .gripm/loc-baseline.json (run with --update-baseline first).
+`);
+      process.exit(1);
+    }
+    const baseline = JSON.parse(fs5.readFileSync(baselinePath, "utf8"));
+    const baseFiles = baseline?.files || {};
+    const regressions = [];
+    for (const entry of trackedEntries) {
+      const prev = baseFiles[entry.file];
+      if (prev === void 0) {
+        regressions.push({ file: entry.file, lines: entry.lines, reason: `new file >= ${result.warnLines} LOC` });
+      } else if (entry.lines > prev) {
+        regressions.push({ file: entry.file, lines: entry.lines, reason: `grew +${entry.lines - prev} LOC (${prev} -> ${entry.lines})` });
+      }
+    }
+    if (regressions.length > 0) {
+      console.error(`
+  ${c.red("\u2716 LOC RATCHET FAILED")} - modular debt increased in ${regressions.length} file(s):`);
+      for (const r of regressions) {
+        console.error(`    ${c.red("\u2716")} ${r.file.padEnd(55)} ${r.lines} LOC (${r.reason})`);
+      }
+      console.error("");
+      process.exit(1);
+    }
+    console.log(`
+  ${c.green("\u2714 LOC Ratchet passed")} - zero modular debt regressions against .gripm/loc-baseline.json.
+`);
+    process.exit(0);
+  }
   if (formatJson) {
     console.log(JSON.stringify(result, null, 2));
     process.exit(result.passed ? 0 : 1);
@@ -616,6 +675,32 @@ var init_error_catalog = __esm({
         ]
       },
       {
+        code: "SLOP-004",
+        category: "slop",
+        severity: "error",
+        title: "Test skip or focus directive introduced in diff",
+        invariant: "QA_AUDITOR \xA7 Anti-Gaming Test Integrity",
+        summary: "A test file diff introduces .skip, .only, xit, xdescribe, xtest, fit, fdescribe, or .todo directives that bypass test execution.",
+        example: 'Adding `test.skip("auth flow", ...)` or `it.only(...)` in `tests/auth.test.mjs`.',
+        remediation: [
+          "Remove the skip, focus, or todo directive and fix the underlying test or production defect.",
+          "Never bypass failing tests to force a green verification gate."
+        ]
+      },
+      {
+        code: "SLOP-005",
+        category: "slop",
+        severity: "error",
+        title: "Net test assertion removal detected in diff",
+        invariant: "QA_AUDITOR \xA7 Anti-Gaming Test Integrity",
+        summary: "A modified test file removes more assertions (`assert.*`, `expect(...)`) than it adds, weakening verification coverage.",
+        example: "Deleting `assert.equal(res.status, 200)` in `tests/api.test.mjs` without replacing it.",
+        remediation: [
+          "Restore or replace the removed assertions so behavioral coverage is preserved.",
+          "If a deprecated behavior is intentionally removed, align with the PO and update the test specification explicitly."
+        ]
+      },
+      {
         code: "DRIFT-001",
         category: "drift",
         severity: "warning",
@@ -676,10 +761,56 @@ function isTestOrFixturePath(filePath) {
   const norm = `/${filePath.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()}`;
   return norm.includes("/tests/") || norm.includes("/test/") || norm.includes("/__tests__/") || norm.includes("/fixtures/") || norm.includes(".test.") || norm.includes(".spec.");
 }
+function isTestFilePath(filePath) {
+  if (!filePath) return false;
+  const ext = path7.extname(filePath).toLowerCase();
+  if (!CODE_EXTENSIONS.has(ext)) return false;
+  const norm = `/${filePath.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()}`;
+  if (norm.includes("/fixtures/")) return false;
+  return norm.includes("/tests/") || norm.includes("/test/") || norm.includes("/__tests__/") || norm.includes(".test.") || norm.includes(".spec.") || /\/scripts\/(?:test|verify)-[^/]+$/.test(norm);
+}
 function isInspectableCodePath(filePath) {
   if (!filePath) return false;
   const ext = path7.extname(filePath).toLowerCase();
   return CODE_EXTENSIONS.has(ext) && !isTestOrFixturePath(filePath);
+}
+function stripStringsAndComments(line) {
+  const trimmed = line.trimStart();
+  if (trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) {
+    return "";
+  }
+  let out = "";
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    const next = line[i + 1];
+    if (quote) {
+      if (ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "/" && next === "/") break;
+    if (ch === "/" && next === "*") {
+      const end = line.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 1;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
+      out += '""';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+function countAssertions(codeLine) {
+  const matches = codeLine.match(TEST_ASSERTION_REGEX);
+  return matches ? matches.length : 0;
 }
 function parseDiffHeaderPath(line) {
   const rest = line.slice("diff --git ".length);
@@ -705,12 +836,31 @@ function inspectDiffStructured(diffText) {
   if (!diffText || !diffText.trim()) return diagnostics;
   let currentFile = null;
   let currentLine = 0;
-  const lines = diffText.split("\n");
-  for (const rawLine of lines) {
+  let oldLine = 0;
+  let testRemoved = 0;
+  let testAdded = 0;
+  let firstRemovedLine = null;
+  const flushTestAssertions = () => {
+    if (currentFile && isTestFilePath(currentFile) && testRemoved > testAdded) {
+      diagnostics.push(
+        createDiagnostic(
+          "SLOP-005",
+          `anti-slop: net test assertion removal in ${currentFile} (removed ${testRemoved}, added ${testAdded}). Deleting assertions to force a green build is prohibited.`,
+          { file: currentFile, line: firstRemovedLine }
+        )
+      );
+    }
+    testRemoved = 0;
+    testAdded = 0;
+    firstRemovedLine = null;
+  };
+  for (const rawLine of diffText.split("\n")) {
     const line = rawLine.replace(/\r$/, "");
     if (line.startsWith("diff --git ")) {
+      flushTestAssertions();
       currentFile = parseDiffHeaderPath(line);
       currentLine = 0;
+      oldLine = 0;
       continue;
     }
     if (line.startsWith("+++ ")) {
@@ -718,31 +868,59 @@ function inspectDiffStructured(diffText) {
       if (parsed !== void 0) currentFile = parsed;
       continue;
     }
-    const hunk = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
     if (hunk) {
-      currentLine = Number(hunk[1]);
+      oldLine = Number(hunk[1]);
+      currentLine = Number(hunk[2]);
       continue;
     }
-    if (!currentFile || !isInspectableCodePath(currentFile)) {
+    if (!currentFile) continue;
+    if (isInspectableCodePath(currentFile)) {
+      if (line.startsWith("+") && !line.startsWith("+++")) {
+        const match = line.slice(1).match(TYPE_EVASION_REGEX);
+        if (match) {
+          diagnostics.push(
+            createDiagnostic(
+              "SLOP-001",
+              `anti-slop: type evasion "${match[0]}" detected in ${currentFile}. Chained casts through unknown/any violate type safety invariants.`,
+              { file: currentFile, line: currentLine > 0 ? currentLine : null }
+            )
+          );
+        }
+        if (currentLine > 0) currentLine += 1;
+      } else if (line.startsWith(" ") && currentLine > 0) {
+        currentLine += 1;
+      }
       continue;
     }
+    if (!isTestFilePath(currentFile)) continue;
     if (line.startsWith("+") && !line.startsWith("+++")) {
-      const addedText = line.slice(1);
-      const match = addedText.match(TYPE_EVASION_REGEX);
-      if (match) {
+      const code = stripStringsAndComments(line.slice(1));
+      const skipMatch = code.match(TEST_SKIP_OR_ONLY_REGEX);
+      if (skipMatch) {
         diagnostics.push(
           createDiagnostic(
-            "SLOP-001",
-            `anti-slop: type evasion "${match[0]}" detected in ${currentFile}. Chained casts through unknown/any violate type safety invariants.`,
+            "SLOP-004",
+            `anti-slop: test skip/focus directive "${skipMatch[0].trim()}" introduced in ${currentFile}.`,
             { file: currentFile, line: currentLine > 0 ? currentLine : null }
           )
         );
       }
+      testAdded += countAssertions(code);
       if (currentLine > 0) currentLine += 1;
-    } else if (line.startsWith(" ") && currentLine > 0) {
-      currentLine += 1;
+    } else if (line.startsWith("-") && !line.startsWith("---")) {
+      const removedHere = countAssertions(stripStringsAndComments(line.slice(1)));
+      if (removedHere > 0) {
+        testRemoved += removedHere;
+        if (firstRemovedLine === null && oldLine > 0) firstRemovedLine = oldLine;
+      }
+      if (oldLine > 0) oldLine += 1;
+    } else if (line.startsWith(" ")) {
+      if (currentLine > 0) currentLine += 1;
+      if (oldLine > 0) oldLine += 1;
     }
   }
+  flushTestAssertions();
   return diagnostics;
 }
 function checkDiffAntiSlop(projectRoot) {
@@ -771,11 +949,13 @@ function checkDiffAntiSlop(projectRoot) {
     warnings
   };
 }
-var TYPE_EVASION_REGEX, CODE_EXTENSIONS;
+var TYPE_EVASION_REGEX, TEST_SKIP_OR_ONLY_REGEX, TEST_ASSERTION_REGEX, CODE_EXTENSIONS;
 var init_anti_slop = __esm({
   "node_modules/@gripm/playbook/scripts/lib/anti-slop.mjs"() {
     init_error_catalog();
     TYPE_EVASION_REGEX = /\bas\s+(?:unknown|any)\s+as\b/;
+    TEST_SKIP_OR_ONLY_REGEX = /\.(?:skip|only)\s*\(|\b(?:xit|xdescribe|xtest|fit|fdescribe)\s*\(|\b(?:test|it)\.todo\s*\(/;
+    TEST_ASSERTION_REGEX = /\b(?:assert(?:\.[a-zA-Z_$][\w$]*)?|expect)\s*\(/g;
     CODE_EXTENSIONS = /* @__PURE__ */ new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
   }
 });
@@ -791,16 +971,16 @@ var init_terminal = __esm({
 });
 
 // node_modules/@gripm/playbook/scripts/lib/cli-router.mjs
-import fs15 from "node:fs";
-import path17 from "node:path";
+import fs20 from "node:fs";
+import path22 from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 function isDirectEntrypoint(argv1, moduleUrlOrPath) {
   if (!argv1) return false;
-  const targetPath = moduleUrlOrPath.startsWith("file://") ? fileURLToPath3(moduleUrlOrPath) : path17.resolve(moduleUrlOrPath);
-  const entryPath = path17.resolve(argv1);
+  const targetPath = moduleUrlOrPath.startsWith("file://") ? fileURLToPath3(moduleUrlOrPath) : path22.resolve(moduleUrlOrPath);
+  const entryPath = path22.resolve(argv1);
   if (entryPath === targetPath) return true;
   try {
-    return fs15.realpathSync(entryPath) === fs15.realpathSync(targetPath);
+    return fs20.realpathSync(entryPath) === fs20.realpathSync(targetPath);
   } catch {
     return false;
   }
@@ -809,7 +989,7 @@ var SCRIPT_DIR;
 var init_cli_router = __esm({
   "node_modules/@gripm/playbook/scripts/lib/cli-router.mjs"() {
     init_terminal();
-    SCRIPT_DIR = path17.resolve(path17.dirname(fileURLToPath3(import.meta.url)), "..");
+    SCRIPT_DIR = path22.resolve(path22.dirname(fileURLToPath3(import.meta.url)), "..");
   }
 });
 
@@ -866,8 +1046,8 @@ var init_frontmatter = __esm({
 });
 
 // node_modules/@gripm/playbook/scripts/lib/drift-detector.mjs
-import fs16 from "node:fs";
-import path18 from "node:path";
+import fs21 from "node:fs";
+import path23 from "node:path";
 function isObsoleteAdr(content) {
   return OBSOLETE_ADR_RE.test(content.slice(0, 1200));
 }
@@ -877,37 +1057,37 @@ function normalizeRelPath(raw) {
 function collectLivingDocs(projectRoot) {
   const docs = [];
   const pushIfExists = (rel, kind) => {
-    const full = path18.join(projectRoot, rel);
-    if (fs16.existsSync(full) && fs16.statSync(full).isFile()) {
+    const full = path23.join(projectRoot, rel);
+    if (fs21.existsSync(full) && fs21.statSync(full).isFile()) {
       docs.push({ rel: rel.replace(/\\/g, "/"), full, kind });
     }
   };
   pushIfExists("docs/ARCHITECTURE.md", "architecture");
   pushIfExists("DOMAIN.md", "domain");
-  const adrDir = path18.join(projectRoot, "docs", "adr");
-  if (fs16.existsSync(adrDir) && fs16.statSync(adrDir).isDirectory()) {
-    for (const entry of fs16.readdirSync(adrDir, { withFileTypes: true })) {
+  const adrDir = path23.join(projectRoot, "docs", "adr");
+  if (fs21.existsSync(adrDir) && fs21.statSync(adrDir).isDirectory()) {
+    for (const entry of fs21.readdirSync(adrDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
       if (entry.name.toLowerCase() === "readme.md") continue;
-      const full = path18.join(adrDir, entry.name);
-      const content = fs16.readFileSync(full, "utf8");
+      const full = path23.join(adrDir, entry.name);
+      const content = fs21.readFileSync(full, "utf8");
       if (isObsoleteAdr(content)) continue;
       docs.push({ rel: `docs/adr/${entry.name}`, full, kind: "adr" });
     }
   }
-  const rulesDir = path18.join(projectRoot, ".agents", "rules");
-  if (fs16.existsSync(rulesDir) && fs16.statSync(rulesDir).isDirectory()) {
-    for (const entry of fs16.readdirSync(rulesDir, { withFileTypes: true })) {
+  const rulesDir = path23.join(projectRoot, ".agents", "rules");
+  if (fs21.existsSync(rulesDir) && fs21.statSync(rulesDir).isDirectory()) {
+    for (const entry of fs21.readdirSync(rulesDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-      docs.push({ rel: `.agents/rules/${entry.name}`, full: path18.join(rulesDir, entry.name), kind: "rule" });
+      docs.push({ rel: `.agents/rules/${entry.name}`, full: path23.join(rulesDir, entry.name), kind: "rule" });
     }
   }
-  const tasksDir = path18.join(projectRoot, "backlog", "tasks");
-  if (fs16.existsSync(tasksDir) && fs16.statSync(tasksDir).isDirectory()) {
-    for (const entry of fs16.readdirSync(tasksDir, { withFileTypes: true })) {
+  const tasksDir = path23.join(projectRoot, "backlog", "tasks");
+  if (fs21.existsSync(tasksDir) && fs21.statSync(tasksDir).isDirectory()) {
+    for (const entry of fs21.readdirSync(tasksDir, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
-      const full = path18.join(tasksDir, entry.name);
-      const content = fs16.readFileSync(full, "utf8");
+      const full = path23.join(tasksDir, entry.name);
+      const content = fs21.readFileSync(full, "utf8");
       const fm = readFrontmatter(content);
       const st = String(fm?.status || "").toLowerCase();
       if (st === "doing" || st === "review") {
@@ -918,10 +1098,10 @@ function collectLivingDocs(projectRoot) {
   return docs;
 }
 function loadPackageScripts(projectRoot) {
-  const pkgPath = path18.join(projectRoot, "package.json");
-  if (!fs16.existsSync(pkgPath)) return null;
+  const pkgPath = path23.join(projectRoot, "package.json");
+  if (!fs21.existsSync(pkgPath)) return null;
   try {
-    const pkg = JSON.parse(fs16.readFileSync(pkgPath, "utf8"));
+    const pkg = JSON.parse(fs21.readFileSync(pkgPath, "utf8"));
     return pkg && typeof pkg.scripts === "object" ? pkg.scripts : {};
   } catch {
     return null;
@@ -930,7 +1110,7 @@ function loadPackageScripts(projectRoot) {
 function getExistingTopLevelDirs(projectRoot) {
   const dirs = /* @__PURE__ */ new Set();
   try {
-    for (const entry of fs16.readdirSync(projectRoot, { withFileTypes: true })) {
+    for (const entry of fs21.readdirSync(projectRoot, { withFileTypes: true })) {
       if (entry.isDirectory()) dirs.add(entry.name);
     }
   } catch {
@@ -949,7 +1129,7 @@ function isCandidateRepoPath(raw, existingTopDirs) {
   return TRACKED_EXT_RE.test(cleaned) || cleaned.endsWith("/");
 }
 function detectSpecToCodeDrift(projectRoot, options = {}) {
-  const root = path18.resolve(projectRoot || process.cwd());
+  const root = path23.resolve(projectRoot || process.cwd());
   const docs = collectLivingDocs(root);
   const pkgScripts = loadPackageScripts(root);
   const existingTopDirs = getExistingTopLevelDirs(root);
@@ -964,7 +1144,7 @@ function detectSpecToCodeDrift(projectRoot, options = {}) {
   for (const doc of docs) {
     let content = "";
     try {
-      content = fs16.readFileSync(doc.full, "utf8");
+      content = fs21.readFileSync(doc.full, "utf8");
     } catch {
       continue;
     }
@@ -996,9 +1176,9 @@ function detectSpecToCodeDrift(projectRoot, options = {}) {
         if (PLACEHOLDER_RE.test(rawTarget)) continue;
         const cleanTarget = normalizeRelPath(rawTarget);
         if (!cleanTarget) continue;
-        const fromDoc = path18.resolve(path18.dirname(doc.full), cleanTarget);
-        const fromRoot = path18.resolve(root, cleanTarget);
-        if (!fs16.existsSync(fromDoc) && !fs16.existsSync(fromRoot)) {
+        const fromDoc = path23.resolve(path23.dirname(doc.full), cleanTarget);
+        const fromRoot = path23.resolve(root, cleanTarget);
+        if (!fs21.existsSync(fromDoc) && !fs21.existsSync(fromRoot)) {
           record("DRIFT-001", `Broken path reference "${cleanTarget}" in ${doc.rel}`, doc.rel, lineNum);
         }
       }
@@ -1019,9 +1199,9 @@ function detectSpecToCodeDrift(projectRoot, options = {}) {
         }
         if (isCandidateRepoPath(span, existingTopDirs)) {
           const cleanTarget = normalizeRelPath(span).replace(/\/$/, "");
-          const fromRoot = path18.resolve(root, cleanTarget);
-          const fromDoc = path18.resolve(path18.dirname(doc.full), cleanTarget);
-          if (!fs16.existsSync(fromRoot) && !fs16.existsSync(fromDoc)) {
+          const fromRoot = path23.resolve(root, cleanTarget);
+          const fromDoc = path23.resolve(path23.dirname(doc.full), cleanTarget);
+          if (!fs21.existsSync(fromRoot) && !fs21.existsSync(fromDoc)) {
             record("DRIFT-001", `Referenced path "${cleanTarget}" does not exist on disk`, doc.rel, lineNum);
           }
         }
@@ -1078,8 +1258,8 @@ __export(audit_engine_exports, {
   runCli: () => runCli2,
   scanCodebase: () => scanCodebase
 });
-import fs17 from "node:fs";
-import path19 from "node:path";
+import fs22 from "node:fs";
+import path24 from "node:path";
 function checkAntiSlop(line) {
   if (!line || typeof line !== "string") return null;
   if (ANTI_SLOP_PATTERNS.tsIgnore.test(line)) return { type: "@ts-ignore" };
@@ -1089,16 +1269,16 @@ function checkAntiSlop(line) {
   return null;
 }
 function detectStack(rootPath) {
-  const root = path19.resolve(rootPath || process.cwd());
+  const root = path24.resolve(rootPath || process.cwd());
   const detected = /* @__PURE__ */ new Set();
   const candidateDirs = [root];
-  const parent = path19.dirname(root);
+  const parent = path24.dirname(root);
   if (parent && parent !== root) candidateDirs.push(parent);
   for (const dir of candidateDirs) {
-    const pkgPath = path19.join(dir, "package.json");
-    if (fs17.existsSync(pkgPath)) {
+    const pkgPath = path24.join(dir, "package.json");
+    if (fs22.existsSync(pkgPath)) {
       try {
-        const pkg = JSON.parse(fs17.readFileSync(pkgPath, "utf8"));
+        const pkg = JSON.parse(fs22.readFileSync(pkgPath, "utf8"));
         const deps = { ...pkg.dependencies, ...pkg.devDependencies };
         detected.add("Node");
         if (deps.react || deps["react-dom"] || deps.next) detected.add("React");
@@ -1109,14 +1289,14 @@ function detectStack(rootPath) {
       }
     }
   }
-  const exists = (file) => fs17.existsSync(path19.join(root, file));
+  const exists = (file) => fs22.existsSync(path24.join(root, file));
   if (exists("tsconfig.json")) detected.add("TypeScript");
   if (["pyproject.toml", "requirements.txt", "setup.py", "Pipfile", "environment.yml"].some(exists)) detected.add("Python");
   if (exists("Cargo.toml")) detected.add("Rust");
   if (exists("go.mod")) detected.add("Go");
-  if (fs17.existsSync(root) && fs17.statSync(root).isDirectory()) {
+  if (fs22.existsSync(root) && fs22.statSync(root).isDirectory()) {
     try {
-      const files = fs17.readdirSync(root);
+      const files = fs22.readdirSync(root);
       if (files.some((f) => f.endsWith(".py"))) detected.add("Python");
       if (files.some((f) => f.endsWith(".ts") || f.endsWith(".tsx"))) detected.add("TypeScript");
       if (files.some((f) => f.endsWith(".rs"))) detected.add("Rust");
@@ -1127,16 +1307,16 @@ function detectStack(rootPath) {
   return [...detected];
 }
 function detectTests(rootPath) {
-  const root = path19.resolve(rootPath || process.cwd());
+  const root = path24.resolve(rootPath || process.cwd());
   let framework = null, verifyCommand = null, hasTests = false;
   const candidateDirs = [root];
-  const parent = path19.dirname(root);
+  const parent = path24.dirname(root);
   if (parent && parent !== root) candidateDirs.push(parent);
   for (const dir of candidateDirs) {
-    const pkgPath = path19.join(dir, "package.json");
-    if (fs17.existsSync(pkgPath)) {
+    const pkgPath = path24.join(dir, "package.json");
+    if (fs22.existsSync(pkgPath)) {
       try {
-        const pkg = JSON.parse(fs17.readFileSync(pkgPath, "utf8"));
+        const pkg = JSON.parse(fs22.readFileSync(pkgPath, "utf8"));
         const testScript = pkg.scripts?.test;
         if (testScript && !/no test specified/i.test(testScript)) {
           hasTests = true;
@@ -1156,16 +1336,16 @@ function detectTests(rootPath) {
       }
     }
     for (const cfg of TEST_CONFIG_MAP) {
-      if (fs17.existsSync(path19.join(dir, cfg.file))) {
+      if (fs22.existsSync(path24.join(dir, cfg.file))) {
         if (!framework) framework = cfg.fw;
         if (!verifyCommand && cfg.cmd) verifyCommand = cfg.cmd;
         hasTests = true;
       }
     }
-    const pyprojectPath = path19.join(dir, "pyproject.toml");
-    if (fs17.existsSync(pyprojectPath)) {
+    const pyprojectPath = path24.join(dir, "pyproject.toml");
+    if (fs22.existsSync(pyprojectPath)) {
       try {
-        const content = fs17.readFileSync(pyprojectPath, "utf8");
+        const content = fs22.readFileSync(pyprojectPath, "utf8");
         if (/tool\.pytest|pytest/i.test(content)) {
           if (!framework) framework = "pytest";
           if (!verifyCommand) verifyCommand = "pytest";
@@ -1175,8 +1355,8 @@ function detectTests(rootPath) {
       }
     }
     for (const folder of ["test", "tests", "__tests__", "spec", "specs"]) {
-      const p = path19.join(dir, folder);
-      if (fs17.existsSync(p) && fs17.readdirSync(p).length > 0) hasTests = true;
+      const p = path24.join(dir, folder);
+      if (fs22.existsSync(p) && fs22.readdirSync(p).length > 0) hasTests = true;
     }
     if (framework && hasTests) break;
   }
@@ -1184,34 +1364,23 @@ function detectTests(rootPath) {
   return { detected: Boolean(hasTests || framework), framework: framework || null, verifyCommand: verifyCommand || null, hasTests };
 }
 function computeHealthScore(params = {}) {
-  const { totalFilesScanned = 0, locViolations = [], suppressions = [], todos = [], tests = { detected: false, hasTests: false }, rules = {} } = params;
+  const { totalFilesScanned = 0, locViolations = [], suppressions = [], todos = [], driftCount = 0, tests = { detected: false, hasTests: false }, rules = {} } = params;
   if (!totalFilesScanned || totalFilesScanned <= 0) return 100;
-  const locActive = rules.loc !== false;
-  const suppressionsActive = rules.suppressions !== false;
-  const debtMarkersActive = rules.debtMarkers !== false;
-  const testRunnerActive = rules.testRunner !== false;
   let score = 100;
-  if (locActive) {
+  if (rules.loc !== false) {
     const errorCount = locViolations.filter((v) => v.status === "error").length;
     const warnCount = locViolations.filter((v) => v.status === "warning").length;
-    score -= Math.min(40, errorCount * 10);
-    score -= Math.min(15, warnCount * 3);
+    const nearCeilingCount = locViolations.filter((v) => v.status === "warning" && Number(v.lines) >= 800).length;
+    score -= Math.min(40, errorCount * 10) + Math.min(15, warnCount * 3) + Math.min(10, nearCeilingCount * 2);
   }
-  if (suppressionsActive) {
-    score -= Math.min(25, suppressions.length * 5);
-  }
-  if (debtMarkersActive) {
+  if (rules.suppressions !== false) score -= Math.min(25, suppressions.length * 5);
+  if (rules.debtMarkers !== false) {
     let todoPenalty = 0;
-    for (const item of todos) {
-      if (item.type === "BUG" || item.type === "FIXME") todoPenalty += 3;
-      else if (item.type === "HACK" || item.type === "XXX") todoPenalty += 2;
-      else todoPenalty += 1;
-    }
+    for (const item of todos) todoPenalty += item.type === "BUG" || item.type === "FIXME" ? 3 : item.type === "HACK" || item.type === "XXX" ? 2 : 1;
     score -= Math.min(15, todoPenalty);
   }
-  if (testRunnerActive && !tests.detected && !tests.hasTests) {
-    score -= 15;
-  }
+  if (rules.drift !== false && driftCount > 0) score -= Math.min(10, driftCount * 2);
+  if (rules.testRunner !== false && !tests.detected && !tests.hasTests) score -= 15;
   if (Number.isNaN(score) || !Number.isFinite(score)) return 100;
   return Math.max(0, Math.min(100, Math.round(score)));
 }
@@ -1229,17 +1398,17 @@ function createEmptyReport(maxLines = DEFAULT_MAX_LINES, warnLines = DEFAULT_WAR
   };
 }
 async function scanCodebase(targetPath, options = {}) {
-  const root = path19.resolve(targetPath || options.cwd || options.root || process.cwd());
+  const root = path24.resolve(targetPath || options.cwd || options.root || process.cwd());
   let auditConfig = {};
   try {
-    const parentDir = path19.dirname(root);
-    const configCandidates = [path19.join(root, ".gripm", "config.json"), path19.join(root, ".devboard", "config.json")];
+    const parentDir = path24.dirname(root);
+    const configCandidates = [path24.join(root, ".gripm", "config.json"), path24.join(root, ".devboard", "config.json")];
     if (parentDir && parentDir !== root) {
-      configCandidates.push(path19.join(parentDir, ".gripm", "config.json"), path19.join(parentDir, ".devboard", "config.json"));
+      configCandidates.push(path24.join(parentDir, ".gripm", "config.json"), path24.join(parentDir, ".devboard", "config.json"));
     }
-    const configPath = configCandidates.find((p) => fs17.existsSync(p));
+    const configPath = configCandidates.find((p) => fs22.existsSync(p));
     if (configPath) {
-      const parsed = JSON.parse(fs17.readFileSync(configPath, "utf8"));
+      const parsed = JSON.parse(fs22.readFileSync(configPath, "utf8"));
       if (parsed?.audit && typeof parsed.audit === "object") auditConfig = parsed.audit;
     }
   } catch {
@@ -1256,14 +1425,14 @@ async function scanCodebase(targetPath, options = {}) {
   const warnLines = Number(options.thresholds?.warnLines ?? options.warnLines ?? options.warn ?? auditConfig.thresholds?.warnLines ?? auditConfig.warnLines ?? DEFAULT_WARN_LINES);
   const customExts = options.extensions ? new Set(options.extensions) : DEFAULT_EXTENSIONS;
   const customIgnoredDirs = options.ignoredDirs ? new Set(options.ignoredDirs) : DEFAULT_IGNORED_DIRS;
-  if (!fs17.existsSync(root)) return createEmptyReport(maxLines, warnLines, rules);
-  const stat = fs17.statSync(root);
-  const gitignoreRules = parseIgnoreFile(path19.join(root, ".gitignore"));
+  if (!fs22.existsSync(root)) return createEmptyReport(maxLines, warnLines, rules);
+  const stat = fs22.statSync(root);
+  const gitignoreRules = parseIgnoreFile(path24.join(root, ".gitignore"));
   const locignorePath = [
-    path19.join(root, ".gripm", "locignore"),
-    path19.join(root, ".gripm", ".locignore"),
-    path19.join(root, ".locignore")
-  ].find((p) => fs17.existsSync(p)) || path19.join(root, ".locignore");
+    path24.join(root, ".gripm", "locignore"),
+    path24.join(root, ".gripm", ".locignore"),
+    path24.join(root, ".locignore")
+  ].find((p) => fs22.existsSync(p)) || path24.join(root, ".locignore");
   const locignoreRules = parseIgnoreFile(locignorePath);
   const configExcludes = Array.isArray(auditConfig.exclude) ? auditConfig.exclude : auditConfig.exclude ? [auditConfig.exclude] : [];
   const optExcludes = Array.isArray(options.exclude) ? options.exclude : options.exclude ? [options.exclude] : [];
@@ -1275,7 +1444,7 @@ async function scanCodebase(targetPath, options = {}) {
     totalFilesScanned++;
     let content = "";
     try {
-      content = fs17.readFileSync(filePath, "utf8");
+      content = fs22.readFileSync(filePath, "utf8");
     } catch {
       return;
     }
@@ -1320,32 +1489,32 @@ async function scanCodebase(targetPath, options = {}) {
   function walk(currentDir) {
     let entries = [];
     try {
-      entries = fs17.readdirSync(currentDir, { withFileTypes: true });
+      entries = fs22.readdirSync(currentDir, { withFileTypes: true });
     } catch {
       return;
     }
     for (const entry of entries) {
-      const full = path19.join(currentDir, entry.name);
-      const rel = path19.relative(root, full);
+      const full = path24.join(currentDir, entry.name);
+      const rel = path24.relative(root, full);
       if (entry.isDirectory()) {
         if (!isIgnored(rel, true, combinedRules, customIgnoredDirs)) walk(full);
       } else if (entry.isFile()) {
-        const ext = path19.extname(entry.name).toLowerCase();
+        const ext = path24.extname(entry.name).toLowerCase();
         if (customExts.has(ext) && !isIgnored(rel, false, combinedRules, customIgnoredDirs)) scanSingleFile(full, rel);
       }
     }
   }
   if (stat.isFile()) {
-    if (customExts.has(path19.extname(root).toLowerCase())) scanSingleFile(root, path19.basename(root));
+    if (customExts.has(path24.extname(root).toLowerCase())) scanSingleFile(root, path24.basename(root));
   } else if (stat.isDirectory()) {
     walk(root);
   }
   locViolations.sort((a, b) => b.lines - a.lines);
-  const targetDir = stat.isDirectory() ? root : path19.dirname(root);
+  const targetDir = stat.isDirectory() ? root : path24.dirname(root);
   const tests = rules.testRunner !== false ? detectTests(targetDir) : { detected: false, framework: null, verifyCommand: null, hasTests: false };
   const stack = detectStack(targetDir);
   const drift = rules.drift !== false ? detectSpecToCodeDrift(targetDir) : { scannedDocs: 0, driftCount: 0, diagnostics: [], passed: true };
-  const score = computeHealthScore({ totalFilesScanned, locViolations, suppressions, todos, tests, rules });
+  const score = computeHealthScore({ totalFilesScanned, locViolations, suppressions, todos, driftCount: drift.driftCount, tests, rules });
   return {
     score,
     stack,
@@ -1546,7 +1715,7 @@ var init_audit_engine = __esm({
     };
     stripAnsi = (str) => String(str).replace(/\x1b\[[0-9;]*m/g, "");
     makeBoxLine = (label, value = "", width = 68) => `  \u2502 ${label}${" ".repeat(Math.max(1, width - 4 - (stripAnsi(label).length + stripAnsi(value).length)))}${value} \u2502`;
-    entryBase = process.argv[1] ? path19.basename(process.argv[1]).replace(/\.[cm]?js$/, "") : "";
+    entryBase = process.argv[1] ? path24.basename(process.argv[1]).replace(/\.[cm]?js$/, "") : "";
     if (process.argv[1] && (entryBase === "audit-repo" || entryBase === "audit-engine" || isDirectEntrypoint(process.argv[1], __filename4))) {
       runCli2();
     }
@@ -1554,12 +1723,12 @@ var init_audit_engine = __esm({
 });
 
 // scripts/gripm-cli.ts
-import fs18 from "node:fs";
-import path20 from "node:path";
+import fs24 from "node:fs";
+import path26 from "node:path";
 import { fileURLToPath as fileURLToPath4 } from "node:url";
-import { execSync as execSync2, execFileSync, spawnSync as spawnSync2 } from "node:child_process";
+import { execSync as execSync2, execFileSync as execFileSync3, spawnSync as spawnSync2 } from "node:child_process";
 
-// scripts/backlogMdSections.ts
+// scripts/backlogMdTypes.ts
 var AC_CHECK_TAG_RE = /\[check:\s*(script|rule|gate|test):([^\]]+)\]/i;
 function parseAcCheckFromText(rawText) {
   if (!rawText) return { text: "" };
@@ -1697,6 +1866,8 @@ function normalizeType(raw) {
   if (clean === "bugfix" || clean === "defect" || clean === "fix") return "bug";
   return clean;
 }
+
+// scripts/backlogMdSections.ts
 function escapeSectionMarkers(text) {
   if (!text) return text;
   return text.replace(/<!--\s*(\/?(?:AC|SECTION:[A-Za-z0-9_-]+):(BEGIN|END))\s*-->/gi, "<!\\-- $1 -->");
@@ -2670,10 +2841,6 @@ function resolveProjectIdentity(repoPath) {
     codePrefix
   };
 }
-
-// server/services/backlogService.ts
-import fs13 from "node:fs";
-import path15 from "node:path";
 
 // server/services/registry.ts
 import fs3 from "node:fs";
@@ -3984,74 +4151,11 @@ function syncBacklog(project, tasks, options) {
 }
 
 // server/services/backlog/backlogStorageEngine.ts
-import fs10 from "node:fs";
+import fs11 from "node:fs";
 import path12 from "node:path";
-function findTaskFile(project, id) {
-  if (!project.repoPath) return null;
-  const tasksDir = getProjectTasksDir(project);
-  if (!fs10.existsSync(tasksDir)) return null;
-  const cleanId = id.toLowerCase();
-  const files = fs10.readdirSync(tasksDir).filter((f) => f.endsWith(".md"));
-  let found = files.find((f) => {
-    const fLower = f.toLowerCase();
-    return fLower.startsWith(`${cleanId} `) || fLower.startsWith(`${cleanId}-`) || fLower === `${cleanId}.md`;
-  });
-  if (!found) {
-    for (const f of files) {
-      try {
-        const fullPath = path12.join(tasksDir, f);
-        const stat = fs10.statSync(fullPath);
-        const cached = getTaskCacheEntry(fullPath);
-        let parsed;
-        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-          recordCacheHit();
-          parsed = cached.parsed;
-        } else {
-          recordCacheMiss();
-          const raw = fs10.readFileSync(fullPath, "utf8");
-          const fallbackId = f.split("-")[0] || f.replace(/\.md$/, "");
-          parsed = parseBacklogMd(raw, fallbackId);
-          const canonical = mapMarkdownTaskToCanonical(parsed, project, f, stat);
-          setTaskCacheEntry(fullPath, {
-            mtimeMs: stat.mtimeMs,
-            size: stat.size,
-            parsed,
-            canonical: { ...canonical }
-          });
-        }
-        if (parsed.id && parsed.id.toLowerCase() === cleanId) {
-          found = f;
-          break;
-        }
-      } catch {
-      }
-    }
-  }
-  if (!found) return null;
-  const filePath = path12.join(tasksDir, found);
-  try {
-    const stat = fs10.statSync(filePath);
-    const cached = getTaskCacheEntry(filePath);
-    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-      recordCacheHit();
-      return { filePath, filename: found, task: structuredClone(cached.parsed) };
-    }
-    recordCacheMiss();
-    const raw = fs10.readFileSync(filePath, "utf8");
-    const fallbackId = found.split("-")[0] || found.replace(/\.md$/, "");
-    const task = parseBacklogMd(raw, fallbackId);
-    const canonical = mapMarkdownTaskToCanonical(task, project, found, stat);
-    setTaskCacheEntry(filePath, {
-      mtimeMs: stat.mtimeMs,
-      size: stat.size,
-      parsed: structuredClone(task),
-      canonical: { ...canonical }
-    });
-    return { filePath, filename: found, task };
-  } catch {
-    return { filePath, filename: found, task: {} };
-  }
-}
+
+// server/services/backlog/storageHelpers.ts
+import fs10 from "node:fs";
 function mapMarkdownTaskToCanonical(task, project, filename, fileStat) {
   const rawFm = task.rawExtraFrontmatter || {};
   const isDeletedRaw = task.isDeleted !== void 0 ? task.isDeleted : rawFm.isdeleted !== void 0 ? rawFm.isdeleted : rawFm.isDeleted;
@@ -4116,134 +4220,135 @@ function mapMarkdownTaskToCanonical(task, project, filename, fileStat) {
   };
   return canonical;
 }
-function readProjectBacklog(project, listTasksFn, options) {
-  if (isBacklogMdProject(project)) {
-    const tasksDir = getProjectTasksDir(project);
-    try {
-      if (!fs10.existsSync(tasksDir)) {
-        return {
-          project: { ...project, storageType: "markdown" },
-          items: [],
-          releases: [],
-          sprints: [],
-          lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
-        };
-      }
-      const items = listTasksFn(project, {
-        includeDeleted: true,
-        includeArchived: options?.includeArchived === true
-      });
-      let releases = [];
-      const releasesPath = getProjectReleasesPath(project);
-      if (fs10.existsSync(releasesPath)) {
-        try {
-          releases = JSON.parse(fs10.readFileSync(releasesPath, "utf8"));
-        } catch {
+function linkReleasesAndItemsInMemory(releases, items) {
+  if (releases.length === 0) return;
+  for (const rel of releases) {
+    const vClean = (rel.version || "").replace(/^v/i, "");
+    const existingCodes = new Set((rel.itemCodes || []).map((c5) => c5.toUpperCase()));
+    for (const it of items) {
+      const itRel = (it.release || it.targetRelease || "").replace(/^v/i, "");
+      const inReleases = (it.releases || []).some((r) => r.replace(/^v/i, "") === vClean);
+      if (itRel === vClean || inReleases) {
+        const codeUpper = (it.code || it.id).toUpperCase();
+        if (!existingCodes.has(codeUpper)) {
+          existingCodes.add(codeUpper);
+          if (!rel.itemCodes) rel.itemCodes = [];
+          rel.itemCodes.push(it.code || it.id);
         }
       }
-      if (releases.length === 0 && project.repoPath) {
-        const parsed = parseReleaseNotesMd(project.repoPath, project.codePrefix, items);
-        if (parsed.length > 0) {
-          releases = parsed;
-        }
-      }
-      if (releases.length > 0) {
-        for (const rel of releases) {
-          const vClean = (rel.version || "").replace(/^v/i, "");
-          const existingCodes = new Set((rel.itemCodes || []).map((c5) => c5.toUpperCase()));
-          for (const it of items) {
-            const itRel = (it.release || it.targetRelease || "").replace(/^v/i, "");
-            const inReleases = (it.releases || []).some((r) => r.replace(/^v/i, "") === vClean);
-            if (itRel === vClean || inReleases) {
-              const codeUpper = (it.code || it.id).toUpperCase();
-              if (!existingCodes.has(codeUpper)) {
-                existingCodes.add(codeUpper);
-                if (!rel.itemCodes) rel.itemCodes = [];
-                rel.itemCodes.push(it.code || it.id);
-              }
-            }
-          }
-        }
-        const releaseByCode = /* @__PURE__ */ new Map();
-        for (const rel of releases) {
-          const isReleased = rel.status === "released";
-          for (const code of rel.itemCodes || []) {
-            const key = code.toUpperCase();
-            if (!releaseByCode.has(key) || !releaseByCode.get(key).isReleased && isReleased) {
-              releaseByCode.set(key, { version: rel.version, date: rel.date, isReleased });
-            }
-          }
-        }
-        for (const it of items) {
-          const key = (it.code || it.id).toUpperCase();
-          if (releaseByCode.has(key)) {
-            const rInfo = releaseByCode.get(key);
-            it.targetRelease = it.targetRelease || rInfo.version;
-            it.release = it.release || rInfo.version;
-            if (rInfo.isReleased) {
-              it.releasedAt = it.releasedAt || (rInfo.date ? new Date(rInfo.date).toISOString() : void 0);
-            }
-          }
-        }
-      }
-      let sprints = [];
-      const sprintsPath = getProjectSprintsPath(project);
-      if (fs10.existsSync(sprintsPath)) {
-        try {
-          sprints = JSON.parse(fs10.readFileSync(sprintsPath, "utf8"));
-        } catch {
-        }
-      }
-      sprints = (sprints || []).map((s) => ({
-        ...s,
-        projectId: project.id
-      }));
-      if (project.repoPath) {
-        const detectedSprintNames = /* @__PURE__ */ new Set();
-        for (const it of items) {
-          const sp = it.sprint || it.targetSprint;
-          if (sp && typeof sp === "string" && sp.trim() && sp.toLowerCase() !== "backlog" && !sp.toLowerCase().includes("sin sprint") && sp !== "-") {
-            detectedSprintNames.add(sp.trim());
-          }
-        }
-        if (detectedSprintNames.size > 0) {
-          const existingNames = new Set(sprints.map((s) => s.name?.toLowerCase().trim()));
-          for (const name of detectedSprintNames) {
-            if (!existingNames.has(name.toLowerCase())) {
-              const sprintItems = items.filter((it) => (it.sprint || it.targetSprint || "").trim().toLowerCase() === name.toLowerCase());
-              const allDone = sprintItems.length > 0 && sprintItems.every((it) => it.status === "done" || it.status === "ready" || it.status === "finish");
-              const hasDoing = sprintItems.some((it) => it.status === "doing" || it.status === "review");
-              sprints.push({
-                id: `sprint-${name.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`,
-                projectId: project.id,
-                name,
-                goal: "",
-                status: allDone ? "completed" : hasDoing ? "active" : "planned",
-                createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-                completedAt: allDone ? (/* @__PURE__ */ new Date()).toISOString() : void 0
-              });
-            }
-          }
-        }
-      }
-      return {
-        project: { ...project, storageType: "markdown" },
-        items,
-        releases,
-        sprints,
-        lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
-      };
-    } catch (err) {
-      console.warn(`[gripm BacklogService] Error reading Backlog.md tasks for ${project.id}:`, err.message);
-      return {
-        project: { ...project, storageType: "markdown", error: err.message },
-        items: [],
-        releases: [],
-        sprints: [],
-        lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
-      };
     }
   }
+  const releaseByCode = /* @__PURE__ */ new Map();
+  for (const rel of releases) {
+    const isReleased = rel.status === "released";
+    for (const code of rel.itemCodes || []) {
+      const key = code.toUpperCase();
+      if (!releaseByCode.has(key) || !releaseByCode.get(key).isReleased && isReleased) {
+        releaseByCode.set(key, { version: rel.version, date: rel.date, isReleased });
+      }
+    }
+  }
+  for (const it of items) {
+    const key = (it.code || it.id).toUpperCase();
+    if (releaseByCode.has(key)) {
+      const rInfo = releaseByCode.get(key);
+      it.targetRelease = it.targetRelease || rInfo.version;
+      it.release = it.release || rInfo.version;
+      if (rInfo.isReleased) {
+        it.releasedAt = it.releasedAt || (rInfo.date ? new Date(rInfo.date).toISOString() : void 0);
+      }
+    }
+  }
+}
+function detectUnregisteredSprintsInMemory(project, sprints, items) {
+  if (!project.repoPath) return sprints;
+  const detectedSprintNames = /* @__PURE__ */ new Set();
+  for (const it of items) {
+    const sp = it.sprint || it.targetSprint;
+    if (sp && typeof sp === "string" && sp.trim() && sp.toLowerCase() !== "backlog" && !sp.toLowerCase().includes("sin sprint") && sp !== "-") {
+      detectedSprintNames.add(sp.trim());
+    }
+  }
+  if (detectedSprintNames.size === 0) return sprints;
+  const existingNames = new Set(sprints.map((s) => s.name?.toLowerCase().trim()));
+  for (const name of detectedSprintNames) {
+    if (!existingNames.has(name.toLowerCase())) {
+      const sprintItems = items.filter(
+        (it) => (it.sprint || it.targetSprint || "").trim().toLowerCase() === name.toLowerCase()
+      );
+      const allDone = sprintItems.length > 0 && sprintItems.every((it) => it.status === "done" || it.status === "ready" || it.status === "finish");
+      const hasDoing = sprintItems.some((it) => it.status === "doing" || it.status === "review");
+      sprints.push({
+        id: `sprint-${name.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`,
+        projectId: project.id,
+        name,
+        goal: "",
+        status: allDone ? "completed" : hasDoing ? "active" : "planned",
+        createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+        completedAt: allDone ? (/* @__PURE__ */ new Date()).toISOString() : void 0
+      });
+    }
+  }
+  return sprints;
+}
+function syncTaskReleaseToReleasesJson(project, taskId, rVal, relArray) {
+  if (!project.repoPath) return;
+  const releasesPath = getProjectReleasesPath(project);
+  if (!releasesPath) return;
+  withFileLockSync(releasesPath, () => {
+    if (!fs10.existsSync(releasesPath)) return;
+    try {
+      const relsData = JSON.parse(fs10.readFileSync(releasesPath, "utf8"));
+      const taskCode = (taskId || "").toUpperCase();
+      let changed = false;
+      const targetVersion = (rVal || (relArray[0] || "")).replace(/^v/i, "");
+      let versionFound = false;
+      for (const rel of relsData) {
+        const vClean = (rel.version || "").replace(/^v/i, "");
+        if (!rel.itemCodes) rel.itemCodes = [];
+        const idx = rel.itemCodes.findIndex((c5) => c5.toUpperCase() === taskCode);
+        if (targetVersion && vClean === targetVersion) {
+          versionFound = true;
+          if (idx < 0) {
+            rel.itemCodes.push(taskId);
+            changed = true;
+          }
+        } else if (idx >= 0 && !relArray.some((rv) => rv.replace(/^v/i, "") === vClean)) {
+          rel.itemCodes.splice(idx, 1);
+          changed = true;
+        }
+      }
+      if (targetVersion && !versionFound) {
+        const now = /* @__PURE__ */ new Date();
+        const todayStr = now.toISOString().slice(0, 10);
+        const targetDate = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1e3).toISOString().slice(0, 10);
+        relsData.unshift({
+          id: `rel-${targetVersion.replace(/\./g, "-")}`,
+          projectId: project.id,
+          version: targetVersion,
+          date: todayStr,
+          targetDate,
+          status: "unreleased",
+          title: `v${targetVersion}`,
+          summary: `Versi\xF3n ${targetVersion} creada para planificaci\xF3n.`,
+          itemCodes: [taskId],
+          markdownContent: `## [${targetVersion}] - Unreleased
+
+### \u{1F3AF} Resumen
+*Versi\xF3n ${targetVersion} en planificaci\xF3n.*`,
+          createdAt: now.toISOString()
+        });
+        changed = true;
+      }
+      if (changed) {
+        atomicWriteFileSync(releasesPath, JSON.stringify(relsData, null, 2), "utf8");
+      }
+    } catch (syncErr) {
+      console.warn("[gripm BacklogService] Error syncing releases.json when saving task:", syncErr.message);
+    }
+  });
+}
+function readJsonProjectBacklog(project) {
   const filePath = resolveJsonBacklogPath(project);
   try {
     if (!fs10.existsSync(filePath)) {
@@ -4293,18 +4398,172 @@ function readProjectBacklog(project, listTasksFn, options) {
     };
   }
 }
+function saveJsonTask(project, item) {
+  const jsonPath = resolveJsonBacklogPath(project);
+  let currentBacklog = { project, items: [] };
+  if (fs10.existsSync(jsonPath)) {
+    try {
+      currentBacklog = JSON.parse(fs10.readFileSync(jsonPath, "utf8"));
+    } catch {
+    }
+  }
+  const cleanId = String(item.code || item.id).toLowerCase();
+  const idx = (currentBacklog.items || []).findIndex(
+    (i) => i.id && String(i.id).toLowerCase() === cleanId || i.code && String(i.code).toLowerCase() === cleanId
+  );
+  if (idx >= 0) {
+    currentBacklog.items[idx] = { ...currentBacklog.items[idx], ...item, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+  } else {
+    currentBacklog.items.push({ ...item, createdAt: (/* @__PURE__ */ new Date()).toISOString(), updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+  }
+  currentBacklog.lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
+  atomicWriteFileSync(jsonPath, JSON.stringify(currentBacklog, null, 2), "utf8");
+}
+
+// server/services/backlog/backlogStorageEngine.ts
+function findTaskFile(project, id) {
+  if (!project.repoPath) return null;
+  const tasksDir = getProjectTasksDir(project);
+  if (!fs11.existsSync(tasksDir)) return null;
+  const cleanId = id.toLowerCase();
+  const files = fs11.readdirSync(tasksDir).filter((f) => f.endsWith(".md"));
+  let found = files.find((f) => {
+    const fLower = f.toLowerCase();
+    return fLower.startsWith(`${cleanId} `) || fLower.startsWith(`${cleanId}-`) || fLower === `${cleanId}.md`;
+  });
+  if (!found) {
+    for (const f of files) {
+      try {
+        const fullPath = path12.join(tasksDir, f);
+        const stat = fs11.statSync(fullPath);
+        const cached = getTaskCacheEntry(fullPath);
+        let parsed;
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+          recordCacheHit();
+          parsed = cached.parsed;
+        } else {
+          recordCacheMiss();
+          const raw = fs11.readFileSync(fullPath, "utf8");
+          const fallbackId = f.split("-")[0] || f.replace(/\.md$/, "");
+          parsed = parseBacklogMd(raw, fallbackId);
+          const canonical = mapMarkdownTaskToCanonical(parsed, project, f, stat);
+          setTaskCacheEntry(fullPath, {
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+            parsed,
+            canonical: { ...canonical }
+          });
+        }
+        if (parsed.id && parsed.id.toLowerCase() === cleanId) {
+          found = f;
+          break;
+        }
+      } catch {
+      }
+    }
+  }
+  if (!found) return null;
+  const filePath = path12.join(tasksDir, found);
+  try {
+    const stat = fs11.statSync(filePath);
+    const cached = getTaskCacheEntry(filePath);
+    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+      recordCacheHit();
+      return { filePath, filename: found, task: structuredClone(cached.parsed) };
+    }
+    recordCacheMiss();
+    const raw = fs11.readFileSync(filePath, "utf8");
+    const fallbackId = found.split("-")[0] || found.replace(/\.md$/, "");
+    const task = parseBacklogMd(raw, fallbackId);
+    const canonical = mapMarkdownTaskToCanonical(task, project, found, stat);
+    setTaskCacheEntry(filePath, {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      parsed: structuredClone(task),
+      canonical: { ...canonical }
+    });
+    return { filePath, filename: found, task };
+  } catch {
+    return { filePath, filename: found, task: {} };
+  }
+}
+function readProjectBacklog(project, listTasksFn, options) {
+  if (isBacklogMdProject(project)) {
+    const tasksDir = getProjectTasksDir(project);
+    try {
+      if (!fs11.existsSync(tasksDir)) {
+        return {
+          project: { ...project, storageType: "markdown" },
+          items: [],
+          releases: [],
+          sprints: [],
+          lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
+        };
+      }
+      const items = listTasksFn(project, {
+        includeDeleted: true,
+        includeArchived: options?.includeArchived === true
+      });
+      let releases = [];
+      const releasesPath = getProjectReleasesPath(project);
+      if (fs11.existsSync(releasesPath)) {
+        try {
+          releases = JSON.parse(fs11.readFileSync(releasesPath, "utf8"));
+        } catch {
+        }
+      }
+      if (releases.length === 0 && project.repoPath) {
+        const parsed = parseReleaseNotesMd(project.repoPath, project.codePrefix, items);
+        if (parsed.length > 0) {
+          releases = parsed;
+        }
+      }
+      linkReleasesAndItemsInMemory(releases, items);
+      let sprints = [];
+      const sprintsPath = getProjectSprintsPath(project);
+      if (fs11.existsSync(sprintsPath)) {
+        try {
+          sprints = JSON.parse(fs11.readFileSync(sprintsPath, "utf8"));
+        } catch {
+        }
+      }
+      sprints = (sprints || []).map((s) => ({
+        ...s,
+        projectId: project.id
+      }));
+      detectUnregisteredSprintsInMemory(project, sprints, items);
+      return {
+        project: { ...project, storageType: "markdown" },
+        items,
+        releases,
+        sprints,
+        lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    } catch (err) {
+      console.warn(`[gripm BacklogService] Error reading Backlog.md tasks for ${project.id}:`, err.message);
+      return {
+        project: { ...project, storageType: "markdown", error: err.message },
+        items: [],
+        releases: [],
+        sprints: [],
+        lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
+  }
+  return readJsonProjectBacklog(project);
+}
 function writeProjectBacklog(project, data) {
   if (isBacklogMdProject(project)) {
     if (project.repoPath) {
       try {
         const dir = path12.join(project.repoPath, project.backlogDir || "backlog");
-        if (!fs10.existsSync(dir)) fs10.mkdirSync(dir, { recursive: true });
+        if (!fs11.existsSync(dir)) fs11.mkdirSync(dir, { recursive: true });
         const releasesPath = path12.join(dir, "releases.json");
         withFileLockSync(releasesPath, () => {
           let releasesToWrite = data.releases || [];
-          if (fs10.existsSync(releasesPath)) {
+          if (fs11.existsSync(releasesPath)) {
             try {
-              const diskReleases = JSON.parse(fs10.readFileSync(releasesPath, "utf8"));
+              const diskReleases = JSON.parse(fs11.readFileSync(releasesPath, "utf8"));
               if (Array.isArray(diskReleases)) {
                 releasesToWrite = releasesToWrite.map((rel) => {
                   const diskMatch = diskReleases.find((dr) => dr.id === rel.id || dr.version === rel.version);
@@ -4342,7 +4601,7 @@ function saveTask(project, item) {
   if (!project.repoPath && isBacklogMdProject(project)) return;
   if (isBacklogMdProject(project)) {
     const tasksDir = getProjectTasksDir(project);
-    if (!fs10.existsSync(tasksDir)) fs10.mkdirSync(tasksDir, { recursive: true });
+    if (!fs11.existsSync(tasksDir)) fs11.mkdirSync(tasksDir, { recursive: true });
     const fileInfo = findTaskFile(project, item.code || item.id);
     let existingFile = fileInfo?.filename;
     let existingTask = fileInfo?.task || {};
@@ -4449,64 +4708,7 @@ function saveTask(project, item) {
         taskData.milestone = void 0;
         taskData.releases = [];
       }
-      if (project.repoPath) {
-        const releasesPath = getProjectReleasesPath(project);
-        if (releasesPath) {
-          withFileLockSync(releasesPath, () => {
-            if (fs10.existsSync(releasesPath)) {
-              try {
-                const relsData = JSON.parse(fs10.readFileSync(releasesPath, "utf8"));
-                const taskCode = (taskData.id || "").toUpperCase();
-                let changed = false;
-                const targetVersion = (rVal || (relArray[0] || "")).replace(/^v/i, "");
-                let versionFound = false;
-                for (const rel of relsData) {
-                  const vClean = (rel.version || "").replace(/^v/i, "");
-                  if (!rel.itemCodes) rel.itemCodes = [];
-                  const idx2 = rel.itemCodes.findIndex((c5) => c5.toUpperCase() === taskCode);
-                  if (targetVersion && vClean === targetVersion) {
-                    versionFound = true;
-                    if (idx2 < 0) {
-                      rel.itemCodes.push(taskData.id);
-                      changed = true;
-                    }
-                  } else if (idx2 >= 0 && !relArray.some((rv) => rv.replace(/^v/i, "") === vClean)) {
-                    rel.itemCodes.splice(idx2, 1);
-                    changed = true;
-                  }
-                }
-                if (targetVersion && !versionFound) {
-                  const now = /* @__PURE__ */ new Date();
-                  const todayStr = now.toISOString().slice(0, 10);
-                  const targetDate = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1e3).toISOString().slice(0, 10);
-                  relsData.unshift({
-                    id: `rel-${targetVersion.replace(/\./g, "-")}`,
-                    projectId: project.id,
-                    version: targetVersion,
-                    date: todayStr,
-                    targetDate,
-                    status: "unreleased",
-                    title: `v${targetVersion}`,
-                    summary: `Versi\xF3n ${targetVersion} creada para planificaci\xF3n.`,
-                    itemCodes: [taskData.id],
-                    markdownContent: `## [${targetVersion}] - Unreleased
-
-### \u{1F3AF} Resumen
-*Versi\xF3n ${targetVersion} en planificaci\xF3n.*`,
-                    createdAt: now.toISOString()
-                  });
-                  changed = true;
-                }
-                if (changed) {
-                  atomicWriteFileSync(releasesPath, JSON.stringify(relsData, null, 2), "utf8");
-                }
-              } catch (syncErr) {
-                console.warn("[gripm BacklogService] Error syncing releases.json when saving task:", syncErr.message);
-              }
-            }
-          });
-        }
-      }
+      syncTaskReleaseToReleasesJson(project, taskData.id, rVal, relArray);
     }
     if (item.order !== void 0) taskData.rawExtraFrontmatter.order = item.order;
     const content = serializeBacklogMd(taskData);
@@ -4516,29 +4718,11 @@ function saveTask(project, item) {
     invalidateTaskCache(targetFilePath);
     return;
   }
-  const jsonPath = resolveJsonBacklogPath(project);
-  let currentBacklog = { project, items: [] };
-  if (fs10.existsSync(jsonPath)) {
-    try {
-      currentBacklog = JSON.parse(fs10.readFileSync(jsonPath, "utf8"));
-    } catch {
-    }
-  }
-  const cleanId = String(item.code || item.id).toLowerCase();
-  const idx = (currentBacklog.items || []).findIndex(
-    (i) => i.id && String(i.id).toLowerCase() === cleanId || i.code && String(i.code).toLowerCase() === cleanId
-  );
-  if (idx >= 0) {
-    currentBacklog.items[idx] = { ...currentBacklog.items[idx], ...item, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-  } else {
-    currentBacklog.items.push({ ...item, createdAt: (/* @__PURE__ */ new Date()).toISOString(), updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
-  }
-  currentBacklog.lastUpdated = (/* @__PURE__ */ new Date()).toISOString();
-  atomicWriteFileSync(jsonPath, JSON.stringify(currentBacklog, null, 2), "utf8");
+  saveJsonTask(project, item);
 }
 
 // server/services/backlog/taskMutations.ts
-import fs11 from "node:fs";
+import fs12 from "node:fs";
 import path13 from "node:path";
 
 // server/services/backlog/taskMutationHelpers.ts
@@ -4904,13 +5088,13 @@ function createTask(project, data, listTasksFn, computeNextTaskIdFn) {
     const { taskData, acList, normalizedSt } = buildInitialTaskData(project, data || {}, code, today);
     if (isBacklogMdProject(project) && project.repoPath) {
       const tasksDir = getProjectTasksDir(project);
-      if (!fs11.existsSync(tasksDir)) fs11.mkdirSync(tasksDir, { recursive: true });
+      if (!fs12.existsSync(tasksDir)) fs12.mkdirSync(tasksDir, { recursive: true });
       const filename = generateTaskFilename(code, taskData.title);
       const filepath = path13.join(tasksDir, filename);
       const serialized = serializeBacklogMd(taskData);
       atomicWriteFileSync(filepath, serialized, "utf8");
       invalidateTaskCache(filepath);
-      const fileStat = fs11.existsSync(filepath) ? fs11.statSync(filepath) : void 0;
+      const fileStat = fs12.existsSync(filepath) ? fs12.statSync(filepath) : void 0;
       const canonical = mapMarkdownTaskToCanonical(taskData, project, filename, fileStat);
       return { ok: true, task: canonical, savedFile: filepath };
     }
@@ -4926,9 +5110,9 @@ function createTask(project, data, listTasksFn, computeNextTaskIdFn) {
       completedAt: normalizedSt === "done" ? now : void 0
     };
     let existingData = { project: { ...project, storageType: "json" }, items: [], releases: [], sprints: [] };
-    if (fs11.existsSync(jsonPath)) {
+    if (fs12.existsSync(jsonPath)) {
       try {
-        existingData = JSON.parse(fs11.readFileSync(jsonPath, "utf8"));
+        existingData = JSON.parse(fs12.readFileSync(jsonPath, "utf8"));
       } catch {
       }
     }
@@ -4936,7 +5120,7 @@ function createTask(project, data, listTasksFn, computeNextTaskIdFn) {
     existingData.items.push(newItem);
     existingData.lastUpdated = now;
     atomicWriteFileSync(jsonPath, JSON.stringify(existingData, null, 2), "utf8");
-    const jsonStat = fs11.existsSync(jsonPath) ? fs11.statSync(jsonPath) : void 0;
+    const jsonStat = fs12.existsSync(jsonPath) ? fs12.statSync(jsonPath) : void 0;
     newItem.mtime = jsonStat ? Math.round(jsonStat.mtimeMs) : Date.now();
     return { ok: true, task: newItem, savedFile: jsonPath };
   });
@@ -4961,7 +5145,7 @@ function updateTask(project, taskId, updates, options, listTasksFn) {
     const { filePath, filename, task: current2 } = fileInfo;
     const previousStatus2 = normalizeStatus(current2.status);
     const previousClaimedBy2 = current2.claimedBy || current2.rawExtraFrontmatter?.claimed_by;
-    const fileStat = fs11.existsSync(filePath) ? fs11.statSync(filePath) : void 0;
+    const fileStat = fs12.existsSync(filePath) ? fs12.statSync(filePath) : void 0;
     const currentMtime2 = fileStat ? Math.round(fileStat.mtimeMs) : Date.now();
     if (!options?.force && typeof options?.expectedMtime === "number" && currentMtime2 > options.expectedMtime) {
       const canonicalCurrent = mapMarkdownTaskToCanonical(current2, project, filename, fileStat);
@@ -4994,7 +5178,7 @@ function updateTask(project, taskId, updates, options, listTasksFn) {
       } catch {
       }
     }
-    const freshStat = fs11.existsSync(filePath) ? fs11.statSync(filePath) : void 0;
+    const freshStat = fs12.existsSync(filePath) ? fs12.statSync(filePath) : void 0;
     const canonical = mapMarkdownTaskToCanonical(current2, project, filename, freshStat);
     const resp2 = {
       ok: true,
@@ -5013,10 +5197,10 @@ function updateTask(project, taskId, updates, options, listTasksFn) {
     });
   }
   const jsonPath = resolveJsonBacklogPath(project);
-  if (!fs11.existsSync(jsonPath)) {
+  if (!fs12.existsSync(jsonPath)) {
     throw new Error(`JSON backlog file not found at ${jsonPath}.`);
   }
-  const data = JSON.parse(fs11.readFileSync(jsonPath, "utf8"));
+  const data = JSON.parse(fs12.readFileSync(jsonPath, "utf8"));
   const cleanId = String(taskId).toLowerCase();
   const idx = (data.items || []).findIndex(
     (i) => i.id && String(i.id).toLowerCase() === cleanId || i.code && String(i.code).toLowerCase() === cleanId
@@ -5025,7 +5209,7 @@ function updateTask(project, taskId, updates, options, listTasksFn) {
     throw new Error(`Task ${taskId} not found to update.`);
   }
   const current = data.items[idx];
-  const jsonStat = fs11.existsSync(jsonPath) ? fs11.statSync(jsonPath) : void 0;
+  const jsonStat = fs12.existsSync(jsonPath) ? fs12.statSync(jsonPath) : void 0;
   const currentMtime = typeof current.mtime === "number" ? current.mtime : jsonStat ? Math.round(jsonStat.mtimeMs) : Date.now();
   assertNoOptimisticConflict(String(current.code || current.id), currentMtime, current, options);
   const previousStatus = normalizeStatus(current.status);
@@ -5052,7 +5236,7 @@ function updateTask(project, taskId, updates, options, listTasksFn) {
   data.items[idx] = current;
   data.lastUpdated = now;
   atomicWriteFileSync(jsonPath, JSON.stringify(data, null, 2), "utf8");
-  const freshJsonStat = fs11.existsSync(jsonPath) ? fs11.statSync(jsonPath) : void 0;
+  const freshJsonStat = fs12.existsSync(jsonPath) ? fs12.statSync(jsonPath) : void 0;
   current.mtime = freshJsonStat ? Math.round(freshJsonStat.mtimeMs) : Date.now();
   const resp = { ok: true, updatedTask: current, filePath: jsonPath };
   return attachUpdateAuditMetadata({
@@ -5150,21 +5334,21 @@ function deleteTask(project, taskId, options) {
     }
     if (isPurge) {
       const archiveDir = path13.join(project.repoPath, project.backlogDir || "backlog", "archive");
-      if (!fs11.existsSync(archiveDir)) fs11.mkdirSync(archiveDir, { recursive: true });
-      fs11.renameSync(filePath, path13.join(archiveDir, filename));
+      if (!fs12.existsSync(archiveDir)) fs12.mkdirSync(archiveDir, { recursive: true });
+      fs12.renameSync(filePath, path13.join(archiveDir, filename));
       invalidateTaskCache(filePath);
       return { ok: true, id: taskId, purged: true };
     }
     const previousStatus = task.status || "draft";
-    const raw = fs11.readFileSync(filePath, "utf8");
+    const raw = fs12.readFileSync(filePath, "utf8");
     const updated = applyMarkdownSoftDelete(raw, previousStatus, (/* @__PURE__ */ new Date()).toISOString());
     atomicWriteFileSync(filePath, updated, "utf8");
     invalidateTaskCache(filePath);
     return { ok: true, id: taskId, softDeleted: true };
   }
   const jsonPath = resolveJsonBacklogPath(project);
-  if (!fs11.existsSync(jsonPath)) return { ok: false, id: taskId };
-  const data = JSON.parse(fs11.readFileSync(jsonPath, "utf8"));
+  if (!fs12.existsSync(jsonPath)) return { ok: false, id: taskId };
+  const data = JSON.parse(fs12.readFileSync(jsonPath, "utf8"));
   const cleanId = taskId.toLowerCase();
   const idx = (data.items || []).findIndex(
     (i) => i.id && String(i.id).toLowerCase() === cleanId || i.code && String(i.code).toLowerCase() === cleanId
@@ -5191,14 +5375,14 @@ function restoreTask(project, taskId) {
     const fileInfo = findTaskFile(project, taskId);
     if (!fileInfo) return false;
     const { filePath } = fileInfo;
-    const raw = applyMarkdownRestore(fs11.readFileSync(filePath, "utf8"));
+    const raw = applyMarkdownRestore(fs12.readFileSync(filePath, "utf8"));
     atomicWriteFileSync(filePath, raw, "utf8");
     invalidateTaskCache(filePath);
     return true;
   }
   const jsonPath = resolveJsonBacklogPath(project);
-  if (!fs11.existsSync(jsonPath)) return false;
-  const data = JSON.parse(fs11.readFileSync(jsonPath, "utf8"));
+  if (!fs12.existsSync(jsonPath)) return false;
+  const data = JSON.parse(fs12.readFileSync(jsonPath, "utf8"));
   const cleanId = taskId.toLowerCase();
   const item = (data.items || []).find(
     (i) => i.id && String(i.id).toLowerCase() === cleanId || i.code && String(i.code).toLowerCase() === cleanId
@@ -5214,8 +5398,12 @@ function restoreTask(project, taskId) {
   return true;
 }
 
+// server/services/backlog/backlogQueryHelpers.ts
+import fs14 from "node:fs";
+import path15 from "node:path";
+
 // server/services/archiveService.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import path14 from "node:path";
 var SEMVER_LIKE_RE = /^v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
 var SAFE_FOLDER_RE = /^[A-Za-z0-9._-]+$/;
@@ -5244,17 +5432,17 @@ function assertWithinRoot(rootDir, candidatePath) {
 }
 function moveFileSafe(srcPath, destPath) {
   const destDir = path14.dirname(destPath);
-  if (!fs12.existsSync(destDir)) {
-    fs12.mkdirSync(destDir, { recursive: true });
+  if (!fs13.existsSync(destDir)) {
+    fs13.mkdirSync(destDir, { recursive: true });
   }
   try {
-    fs12.renameSync(srcPath, destPath);
+    fs13.renameSync(srcPath, destPath);
   } catch (err) {
     if (err?.code === "EXDEV") {
       const tmpPath = `${destPath}.tmp-${process.pid}-${Date.now()}`;
-      fs12.copyFileSync(srcPath, tmpPath);
-      fs12.renameSync(tmpPath, destPath);
-      fs12.unlinkSync(srcPath);
+      fs13.copyFileSync(srcPath, tmpPath);
+      fs13.renameSync(tmpPath, destPath);
+      fs13.unlinkSync(srcPath);
     } else {
       throw err;
     }
@@ -5263,13 +5451,13 @@ function moveFileSafe(srcPath, destPath) {
 function listArchivedTaskFiles(project) {
   if (!isBacklogMdProject(project) || !project.repoPath) return [];
   const archiveDir = getProjectArchiveDir(project);
-  if (!archiveDir || !fs12.existsSync(archiveDir)) return [];
+  if (!archiveDir || !fs13.existsSync(archiveDir)) return [];
   const results = [];
   const backlogRoot = path14.resolve(project.repoPath, project.backlogDir || "backlog");
   function walk(currentDir, groupName) {
     let entries;
     try {
-      entries = fs12.readdirSync(currentDir, { withFileTypes: true });
+      entries = fs13.readdirSync(currentDir, { withFileTypes: true });
     } catch {
       return;
     }
@@ -5295,9 +5483,9 @@ function listArchivedTaskFiles(project) {
 function buildReleasedCodeMap(project) {
   const map = /* @__PURE__ */ new Map();
   const releasesPath = getProjectReleasesPath(project);
-  if (!releasesPath || !fs12.existsSync(releasesPath)) return map;
+  if (!releasesPath || !fs13.existsSync(releasesPath)) return map;
   try {
-    const releases = JSON.parse(fs12.readFileSync(releasesPath, "utf8"));
+    const releases = JSON.parse(fs13.readFileSync(releasesPath, "utf8"));
     if (!Array.isArray(releases)) return map;
     for (const rel of releases) {
       if (rel?.status !== "released" || !rel.version) continue;
@@ -5361,16 +5549,16 @@ function archiveTasks(project, options = {}) {
   const backlogRoot = path14.resolve(project.repoPath, project.backlogDir || "backlog");
   const tasksDir = getProjectTasksDir(project);
   const archiveDir = getProjectArchiveDir(project);
-  if (!fs12.existsSync(tasksDir)) {
+  if (!fs13.existsSync(tasksDir)) {
     return result;
   }
   const releasedByCode = buildReleasedCodeMap(project);
-  const files = fs12.readdirSync(tasksDir).filter((f) => f.endsWith(".md")).sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
+  const files = fs13.readdirSync(tasksDir).filter((f) => f.endsWith(".md")).sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
   for (const file of files) {
     const srcPath = assertWithinRoot(backlogRoot, path14.join(tasksDir, file));
     let raw;
     try {
-      raw = fs12.readFileSync(srcPath, "utf8");
+      raw = fs13.readFileSync(srcPath, "utf8");
     } catch {
       continue;
     }
@@ -5397,7 +5585,7 @@ function archiveTasks(project, options = {}) {
       continue;
     }
     const destPath = assertWithinRoot(backlogRoot, path14.join(archiveDir, targetSubdir, file));
-    if (fs12.existsSync(destPath)) {
+    if (fs13.existsSync(destPath)) {
       result.skippedCount++;
       result.skipped.push({ id: taskId, reason: "destination_exists" });
       continue;
@@ -5424,6 +5612,210 @@ function archiveTasks(project, options = {}) {
   return result;
 }
 
+// server/services/backlog/backlogQueryHelpers.ts
+function loadMarkdownTasks(project, includeArchived) {
+  const items = [];
+  const tasksDir = getProjectTasksDir(project);
+  if (fs14.existsSync(tasksDir)) {
+    const files = fs14.readdirSync(tasksDir).filter((f) => f.endsWith(".md"));
+    files.sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
+    const activePaths = /* @__PURE__ */ new Set();
+    let orderIdx = 1;
+    for (const file of files) {
+      try {
+        const fullPath = path15.join(tasksDir, file);
+        activePaths.add(fullPath);
+        const stat = fs14.statSync(fullPath);
+        const cached = getTaskCacheEntry(fullPath);
+        let canonical;
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+          recordCacheHit();
+          canonical = { ...cached.canonical };
+        } else {
+          recordCacheMiss();
+          const raw = fs14.readFileSync(fullPath, "utf8");
+          const fallbackId = file.split("-")[0] || file.replace(/\.md$/, "");
+          const parsed = parseBacklogMd(raw, fallbackId);
+          canonical = mapMarkdownTaskToCanonical(parsed, project, file, stat);
+          setTaskCacheEntry(fullPath, {
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+            parsed,
+            canonical: { ...canonical }
+          });
+        }
+        if (canonical.order === 0) canonical.order = orderIdx++;
+        items.push(canonical);
+      } catch {
+      }
+    }
+    pruneStaleCacheEntries(tasksDir, activePaths);
+  }
+  if (includeArchived) {
+    const archivedRefs = listArchivedTaskFiles(project);
+    const seenIds = new Set(items.map((it) => String(it.code || it.id || "").toUpperCase()).filter(Boolean));
+    let archiveOrderIdx = items.length + 1;
+    for (const ref of archivedRefs) {
+      try {
+        const stat = fs14.statSync(ref.filePath);
+        const cached = getTaskCacheEntry(ref.filePath);
+        let canonical;
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+          recordCacheHit();
+          canonical = { ...cached.canonical };
+        } else {
+          recordCacheMiss();
+          const raw = fs14.readFileSync(ref.filePath, "utf8");
+          const fallbackId = ref.filename.split(" - ")[0] || ref.filename.replace(/\.md$/, "");
+          const parsed = parseBacklogMd(raw, fallbackId);
+          canonical = mapMarkdownTaskToCanonical(parsed, project, ref.filename, stat);
+          setTaskCacheEntry(ref.filePath, {
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+            parsed,
+            canonical: { ...canonical }
+          });
+        }
+        const key = String(canonical.code || canonical.id || "").toUpperCase();
+        if (key && seenIds.has(key)) continue;
+        if (key) seenIds.add(key);
+        canonical.archived = true;
+        canonical.archivePath = ref.archiveRelPath;
+        if (canonical.order === 0) canonical.order = archiveOrderIdx++;
+        items.push(canonical);
+      } catch {
+      }
+    }
+  }
+  return items;
+}
+function loadJsonTasks(project) {
+  const jsonPath = resolveJsonBacklogPath(project);
+  if (!fs14.existsSync(jsonPath)) return [];
+  try {
+    const raw = fs14.readFileSync(jsonPath, "utf8");
+    const data = JSON.parse(raw);
+    const jsonStat = fs14.statSync(jsonPath);
+    const jsonMtime = Math.round(jsonStat.mtimeMs);
+    return (data.items || []).map((it) => ({
+      ...it,
+      code: it.code || it.id,
+      projectId: it.projectId || project.id,
+      status: normalizeStatus(it.status),
+      priority: normalizePriority(it.priority),
+      acceptanceCriteriaList: it.acceptanceCriteriaList || it.acceptanceCriteria || [],
+      acceptanceCriteria: it.acceptanceCriteria || it.acceptanceCriteriaList || [],
+      sprint: it.sprint || it.targetSprint,
+      targetSprint: it.targetSprint || it.sprint,
+      mtime: it.mtime || jsonMtime
+    }));
+  } catch {
+    return [];
+  }
+}
+function filterAndPaginateTasks(rawItems, options) {
+  let items = rawItems;
+  const includeDeleted = options?.includeDeleted === true;
+  if (!includeDeleted) {
+    items = items.filter((it) => !it.isDeleted && it.isDeleted !== "true");
+  }
+  if (options?.openOnly) {
+    const closed = ["done", "dismissed", "cancelled", "released"];
+    items = items.filter((t) => !closed.includes(normalizeStatus(t.status)));
+  }
+  if (options?.status) {
+    const sNorm = normalizeStatus(options.status);
+    items = items.filter((t) => normalizeStatus(t.status) === sNorm);
+  }
+  if (options?.priority) {
+    const pNorm = normalizePriority(options.priority);
+    items = items.filter((t) => normalizePriority(t.priority) === pNorm);
+  }
+  if (options?.sprint) {
+    const sp = String(options.sprint).toLowerCase();
+    items = items.filter(
+      (t) => t.sprint && String(t.sprint).toLowerCase() === sp || t.targetSprint && String(t.targetSprint).toLowerCase() === sp || Array.isArray(t.sprints) && t.sprints.some((s) => String(s).toLowerCase() === sp)
+    );
+  }
+  if (options?.milestone) {
+    const mLower = String(options.milestone).toLowerCase();
+    items = items.filter(
+      (t) => t.milestone && String(t.milestone).toLowerCase() === mLower || t.targetSprint && String(t.targetSprint).toLowerCase() === mLower || t.release && String(t.release).toLowerCase() === mLower || t.targetRelease && String(t.targetRelease).toLowerCase() === mLower
+    );
+  }
+  if (options?.prefix) {
+    const pfx = String(options.prefix).toLowerCase();
+    items = items.filter(
+      (t) => t.id && t.id.toLowerCase().startsWith(pfx) || t.code && t.code.toLowerCase().startsWith(pfx)
+    );
+  }
+  if (Array.isArray(options?.taskIds) && options.taskIds.length > 0) {
+    const idsSet = new Set(options.taskIds.map((id) => String(id).toLowerCase()));
+    items = items.filter(
+      (t) => t.id && idsSet.has(t.id.toLowerCase()) || t.code && idsSet.has(t.code.toLowerCase())
+    );
+  }
+  if (options?.search) {
+    const q = String(options.search).toLowerCase();
+    items = items.filter(
+      (t) => t.title && t.title.toLowerCase().includes(q) || t.id && t.id.toLowerCase().includes(q) || t.code && t.code.toLowerCase().includes(q) || t.labels && Array.isArray(t.labels) && t.labels.some((l) => l.toLowerCase().includes(q))
+    );
+  }
+  const offset = options?.offset !== void 0 ? options.offset : 0;
+  if (options?.limit !== void 0) {
+    items = items.slice(offset, offset + options.limit);
+  } else if (offset > 0) {
+    items = items.slice(offset);
+  }
+  return items;
+}
+function computeNextCorrelativeTaskId(project, allTasks) {
+  const cleanPrefix = (project.codePrefix || "DEV").replace(/[^A-Za-z0-9]/g, "").toUpperCase() || "DEV";
+  let maxNum = 0;
+  const regex = new RegExp(`^${cleanPrefix}-(\\d+)`, "i");
+  for (const t of allTasks) {
+    const m = (t.code || t.id || "").match(regex);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (!isNaN(n) && n > maxNum) maxNum = n;
+    }
+  }
+  if (isBacklogMdProject(project) && project.repoPath) {
+    const tasksDir = getProjectTasksDir(project);
+    if (fs14.existsSync(tasksDir)) {
+      const diskFiles = fs14.readdirSync(tasksDir).filter((f) => f.endsWith(".md"));
+      for (const f of diskFiles) {
+        const m = f.match(regex);
+        if (m) {
+          const n = parseInt(m[1], 10);
+          if (!isNaN(n) && n > maxNum) maxNum = n;
+        }
+      }
+    }
+    const archivedFiles = listArchivedTaskFiles(project);
+    for (const ref of archivedFiles) {
+      const m = ref.filename.match(regex);
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (!isNaN(n) && n > maxNum) maxNum = n;
+      } else {
+        try {
+          const raw = fs14.readFileSync(ref.filePath, "utf8");
+          const idMatch = raw.match(/^id:\s*['"]?([A-Za-z0-9_-]+)['"]?/m);
+          const fmMatch = idMatch ? idMatch[1].match(regex) : null;
+          if (fmMatch) {
+            const n = parseInt(fmMatch[1], 10);
+            if (!isNaN(n) && n > maxNum) maxNum = n;
+          }
+        } catch {
+        }
+      }
+    }
+  }
+  const nextNum = maxNum > 0 ? maxNum + 1 : allTasks.length > 0 ? allTasks.length + 1 : 1;
+  return `${cleanPrefix}-${String(nextNum).padStart(3, "0")}`;
+}
+
 // server/services/backlogService.ts
 var BacklogService = class _BacklogService {
   /**
@@ -5431,157 +5823,8 @@ var BacklogService = class _BacklogService {
    * By default, soft-deleted tasks (isDeleted: true) are EXCLUDED (AC 6).
    */
   static listTasks(project, options) {
-    let items = [];
-    if (isBacklogMdProject(project) && project.repoPath) {
-      const tasksDir = getProjectTasksDir(project);
-      if (fs13.existsSync(tasksDir)) {
-        const files = fs13.readdirSync(tasksDir).filter((f) => f.endsWith(".md"));
-        files.sort((a, b) => a.localeCompare(b, void 0, { numeric: true }));
-        const activePaths = /* @__PURE__ */ new Set();
-        let orderIdx = 1;
-        for (const file of files) {
-          try {
-            const fullPath = path15.join(tasksDir, file);
-            activePaths.add(fullPath);
-            const stat = fs13.statSync(fullPath);
-            const cached = getTaskCacheEntry(fullPath);
-            let canonical;
-            if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-              recordCacheHit();
-              canonical = { ...cached.canonical };
-            } else {
-              recordCacheMiss();
-              const raw = fs13.readFileSync(fullPath, "utf8");
-              const fallbackId = file.split("-")[0] || file.replace(/\.md$/, "");
-              const parsed = parseBacklogMd(raw, fallbackId);
-              canonical = mapMarkdownTaskToCanonical(parsed, project, file, stat);
-              setTaskCacheEntry(fullPath, {
-                mtimeMs: stat.mtimeMs,
-                size: stat.size,
-                parsed,
-                canonical: { ...canonical }
-              });
-            }
-            if (canonical.order === 0) canonical.order = orderIdx++;
-            items.push(canonical);
-          } catch {
-          }
-        }
-        pruneStaleCacheEntries(tasksDir, activePaths);
-      }
-      if (options?.includeArchived === true) {
-        const archivedRefs = listArchivedTaskFiles(project);
-        const seenIds = new Set(items.map((it) => String(it.code || it.id || "").toUpperCase()).filter(Boolean));
-        let archiveOrderIdx = items.length + 1;
-        for (const ref of archivedRefs) {
-          try {
-            const stat = fs13.statSync(ref.filePath);
-            const cached = getTaskCacheEntry(ref.filePath);
-            let canonical;
-            if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-              recordCacheHit();
-              canonical = { ...cached.canonical };
-            } else {
-              recordCacheMiss();
-              const raw = fs13.readFileSync(ref.filePath, "utf8");
-              const fallbackId = ref.filename.split(" - ")[0] || ref.filename.replace(/\.md$/, "");
-              const parsed = parseBacklogMd(raw, fallbackId);
-              canonical = mapMarkdownTaskToCanonical(parsed, project, ref.filename, stat);
-              setTaskCacheEntry(ref.filePath, {
-                mtimeMs: stat.mtimeMs,
-                size: stat.size,
-                parsed,
-                canonical: { ...canonical }
-              });
-            }
-            const key = String(canonical.code || canonical.id || "").toUpperCase();
-            if (key && seenIds.has(key)) continue;
-            if (key) seenIds.add(key);
-            canonical.archived = true;
-            canonical.archivePath = ref.archiveRelPath;
-            if (canonical.order === 0) canonical.order = archiveOrderIdx++;
-            items.push(canonical);
-          } catch {
-          }
-        }
-      }
-    } else {
-      const jsonPath = resolveJsonBacklogPath(project);
-      if (fs13.existsSync(jsonPath)) {
-        try {
-          const raw = fs13.readFileSync(jsonPath, "utf8");
-          const data = JSON.parse(raw);
-          const jsonStat = fs13.statSync(jsonPath);
-          const jsonMtime = Math.round(jsonStat.mtimeMs);
-          items = (data.items || []).map((it) => ({
-            ...it,
-            code: it.code || it.id,
-            projectId: it.projectId || project.id,
-            status: normalizeStatus(it.status),
-            priority: normalizePriority(it.priority),
-            acceptanceCriteriaList: it.acceptanceCriteriaList || it.acceptanceCriteria || [],
-            acceptanceCriteria: it.acceptanceCriteria || it.acceptanceCriteriaList || [],
-            sprint: it.sprint || it.targetSprint,
-            targetSprint: it.targetSprint || it.sprint,
-            mtime: it.mtime || jsonMtime
-          }));
-        } catch {
-        }
-      }
-    }
-    const includeDeleted = options?.includeDeleted === true;
-    if (!includeDeleted) {
-      items = items.filter((it) => !it.isDeleted && it.isDeleted !== "true");
-    }
-    if (options?.openOnly) {
-      const closed = ["done", "dismissed", "cancelled", "released"];
-      items = items.filter((t) => !closed.includes(normalizeStatus(t.status)));
-    }
-    if (options?.status) {
-      const sNorm = normalizeStatus(options.status);
-      items = items.filter((t) => normalizeStatus(t.status) === sNorm);
-    }
-    if (options?.priority) {
-      const pNorm = normalizePriority(options.priority);
-      items = items.filter((t) => normalizePriority(t.priority) === pNorm);
-    }
-    if (options?.sprint) {
-      const sp = String(options.sprint).toLowerCase();
-      items = items.filter(
-        (t) => t.sprint && String(t.sprint).toLowerCase() === sp || t.targetSprint && String(t.targetSprint).toLowerCase() === sp || Array.isArray(t.sprints) && t.sprints.some((s) => String(s).toLowerCase() === sp)
-      );
-    }
-    if (options?.milestone) {
-      const mLower = String(options.milestone).toLowerCase();
-      items = items.filter(
-        (t) => t.milestone && String(t.milestone).toLowerCase() === mLower || t.targetSprint && String(t.targetSprint).toLowerCase() === mLower || t.release && String(t.release).toLowerCase() === mLower || t.targetRelease && String(t.targetRelease).toLowerCase() === mLower
-      );
-    }
-    if (options?.prefix) {
-      const pfx = String(options.prefix).toLowerCase();
-      items = items.filter(
-        (t) => t.id && t.id.toLowerCase().startsWith(pfx) || t.code && t.code.toLowerCase().startsWith(pfx)
-      );
-    }
-    if (Array.isArray(options?.taskIds) && options.taskIds.length > 0) {
-      const idsSet = new Set(options.taskIds.map((id) => String(id).toLowerCase()));
-      items = items.filter(
-        (t) => t.id && idsSet.has(t.id.toLowerCase()) || t.code && idsSet.has(t.code.toLowerCase())
-      );
-    }
-    if (options?.search) {
-      const q = String(options.search).toLowerCase();
-      items = items.filter(
-        (t) => t.title && t.title.toLowerCase().includes(q) || t.id && t.id.toLowerCase().includes(q) || t.code && t.code.toLowerCase().includes(q) || t.labels && Array.isArray(t.labels) && t.labels.some((l) => l.toLowerCase().includes(q))
-      );
-    }
-    const offset = options?.offset !== void 0 ? options.offset : 0;
-    if (options?.limit !== void 0) {
-      items = items.slice(offset, offset + options.limit);
-    } else if (offset > 0) {
-      items = items.slice(offset);
-    }
-    return items;
+    const items = isBacklogMdProject(project) && project.repoPath ? loadMarkdownTasks(project, options?.includeArchived === true) : loadJsonTasks(project);
+    return filterAndPaginateTasks(items, options);
   }
   /**
    * Retrieves single task by ID.
@@ -5640,51 +5883,8 @@ var BacklogService = class _BacklogService {
     });
   }
   static computeNextTaskId(project) {
-    const cleanPrefix = (project.codePrefix || "DEV").replace(/[^A-Za-z0-9]/g, "").toUpperCase() || "DEV";
     const allTasks = _BacklogService.listTasks(project, { includeDeleted: true });
-    let maxNum = 0;
-    const regex = new RegExp(`^${cleanPrefix}-(\\d+)`, "i");
-    for (const t of allTasks) {
-      const m = (t.code || t.id || "").match(regex);
-      if (m) {
-        const n = parseInt(m[1], 10);
-        if (!isNaN(n) && n > maxNum) maxNum = n;
-      }
-    }
-    if (isBacklogMdProject(project) && project.repoPath) {
-      const tasksDir = getProjectTasksDir(project);
-      if (fs13.existsSync(tasksDir)) {
-        const diskFiles = fs13.readdirSync(tasksDir).filter((f) => f.endsWith(".md"));
-        for (const f of diskFiles) {
-          const m = f.match(regex);
-          if (m) {
-            const n = parseInt(m[1], 10);
-            if (!isNaN(n) && n > maxNum) maxNum = n;
-          }
-        }
-      }
-      const archivedFiles = listArchivedTaskFiles(project);
-      for (const ref of archivedFiles) {
-        const m = ref.filename.match(regex);
-        if (m) {
-          const n = parseInt(m[1], 10);
-          if (!isNaN(n) && n > maxNum) maxNum = n;
-        } else {
-          try {
-            const raw = fs13.readFileSync(ref.filePath, "utf8");
-            const idMatch = raw.match(/^id:\s*['"]?([A-Za-z0-9_-]+)['"]?/m);
-            const fmMatch = idMatch ? idMatch[1].match(regex) : null;
-            if (fmMatch) {
-              const n = parseInt(fmMatch[1], 10);
-              if (!isNaN(n) && n > maxNum) maxNum = n;
-            }
-          } catch {
-          }
-        }
-      }
-    }
-    const nextNum = maxNum > 0 ? maxNum + 1 : allTasks.length > 0 ? allTasks.length + 1 : 1;
-    return `${cleanPrefix}-${String(nextNum).padStart(3, "0")}`;
+    return computeNextCorrelativeTaskId(project, allTasks);
   }
   /**
    * Creates a new task in the project with correlative code generation under atomic lock.
@@ -5764,7 +5964,7 @@ var BacklogService = class _BacklogService {
 };
 
 // scripts/cliArchive.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import path16 from "node:path";
 function printArchiveHelp() {
   console.log(`
@@ -5807,7 +6007,7 @@ function runArchiveCommand(args = []) {
   const dryRun = args.includes("--dry-run");
   const asJson = args.includes("--json");
   const repoPath = path16.resolve(repoArg || process.cwd());
-  if (!fs14.existsSync(path16.join(repoPath, "backlog", "tasks"))) {
+  if (!fs15.existsSync(path16.join(repoPath, "backlog", "tasks"))) {
     const msg = `No backlog/tasks/ directory found in ${repoPath}`;
     if (asJson) {
       console.log(JSON.stringify({ ok: false, error: msg }, null, 2));
@@ -5854,10 +6054,1654 @@ function runArchiveCommand(args = []) {
   return result;
 }
 
+// scripts/cliAgentCommands.ts
+import fs19 from "node:fs";
+import path21 from "node:path";
+
+// server/services/acCheckRunner.ts
+import path20 from "node:path";
+
+// server/services/evidenceService.ts
+import fs17 from "node:fs";
+import path18 from "node:path";
+import { spawn } from "node:child_process";
+
+// server/services/evidenceGitHelpers.ts
+import fs16 from "node:fs";
+import path17 from "node:path";
+import { execFileSync } from "node:child_process";
+var MAX_DIFF_BYTES = 24 * 1024;
+var MAX_DIFF_LINES = 400;
+var GIT_CMD_TIMEOUT_MS = 5e3;
+function runGit(repoPath, args) {
+  try {
+    return execFileSync("git", args, {
+      cwd: repoPath,
+      encoding: "utf8",
+      timeout: GIT_CMD_TIMEOUT_MS,
+      maxBuffer: 4 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ASKPASS: "echo",
+        GIT_PAGER: "cat"
+      }
+    });
+  } catch {
+    return null;
+  }
+}
+function parseWorktreeList(raw, currentTopLevel) {
+  if (!raw) return [];
+  const blocks = raw.trim().split(/\r?\n\r?\n/);
+  const normalizedCurrent = currentTopLevel ? path17.resolve(currentTopLevel) : null;
+  const list = [];
+  for (const block of blocks) {
+    const lines = block.split(/\r?\n/);
+    let wtPath = null;
+    let head = null;
+    let branch = null;
+    for (const line of lines) {
+      if (line.startsWith("worktree ")) {
+        wtPath = line.slice("worktree ".length).trim();
+      } else if (line.startsWith("HEAD ")) {
+        head = line.slice("HEAD ".length).trim().slice(0, 12);
+      } else if (line.startsWith("branch ")) {
+        branch = line.slice("branch ".length).trim().replace(/^refs\/heads\//, "");
+      }
+    }
+    if (wtPath) {
+      list.push({
+        path: wtPath,
+        branch,
+        head,
+        isCurrent: normalizedCurrent !== null && path17.resolve(wtPath) === normalizedCurrent
+      });
+    }
+  }
+  return list;
+}
+function parseNumstatIntoMap(raw, map) {
+  if (!raw) return;
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = line.split("	");
+    if (parts.length < 3) continue;
+    const ins = parts[0] === "-" ? 0 : Number.parseInt(parts[0], 10) || 0;
+    const del = parts[1] === "-" ? 0 : Number.parseInt(parts[1], 10) || 0;
+    const filePath = parts.slice(2).join("	").trim();
+    if (!filePath) continue;
+    const existing = map.get(filePath);
+    if (existing) {
+      existing.insertions += ins;
+      existing.deletions += del;
+    } else {
+      map.set(filePath, {
+        path: filePath,
+        status: "modified",
+        insertions: ins,
+        deletions: del
+      });
+    }
+  }
+}
+function mapPorcelainStatus(xy) {
+  if (xy === "??") return "untracked";
+  if (xy.includes("R")) return "renamed";
+  if (xy.includes("D")) return "deleted";
+  if (xy.includes("A")) return "added";
+  return "modified";
+}
+function capDiffSnippet(rawDiff) {
+  if (!rawDiff) return { snippet: "", truncated: false };
+  let truncated = false;
+  let text = rawDiff;
+  const lines = text.split(/\r?\n/);
+  if (lines.length > MAX_DIFF_LINES) {
+    text = lines.slice(0, MAX_DIFF_LINES).join("\n");
+    truncated = true;
+  }
+  if (Buffer.byteLength(text, "utf8") > MAX_DIFF_BYTES) {
+    text = Buffer.from(text, "utf8").subarray(0, MAX_DIFF_BYTES).toString("utf8");
+    truncated = true;
+  }
+  return { snippet: text, truncated };
+}
+function collectGitEvidence(repoPath) {
+  const empty = {
+    available: false,
+    branch: null,
+    worktreePath: null,
+    isLinkedWorktree: false,
+    worktrees: [],
+    files: [],
+    totalFiles: 0,
+    insertions: 0,
+    deletions: 0,
+    diffSnippet: "",
+    truncated: false
+  };
+  if (!repoPath || !fs16.existsSync(repoPath)) return empty;
+  const inside = runGit(repoPath, ["rev-parse", "--is-inside-work-tree"]);
+  if (!inside || inside.trim() !== "true") return empty;
+  const topLevelRaw = runGit(repoPath, ["rev-parse", "--show-toplevel"]);
+  const worktreePath = topLevelRaw ? topLevelRaw.trim() : path17.resolve(repoPath);
+  let branch = runGit(repoPath, ["rev-parse", "--abbrev-ref", "HEAD"])?.trim() || null;
+  if (!branch) {
+    const sym = runGit(repoPath, ["symbolic-ref", "--short", "HEAD"])?.trim();
+    if (sym) branch = sym;
+  }
+  const worktrees = parseWorktreeList(runGit(repoPath, ["worktree", "list", "--porcelain"]), worktreePath);
+  const gitDotPath = path17.join(worktreePath, ".git");
+  let isLinkedWorktree = false;
+  try {
+    isLinkedWorktree = fs16.existsSync(gitDotPath) && fs16.statSync(gitDotPath).isFile();
+  } catch {
+  }
+  const fileMap = /* @__PURE__ */ new Map();
+  parseNumstatIntoMap(runGit(repoPath, ["diff", "--cached", "--numstat"]), fileMap);
+  parseNumstatIntoMap(runGit(repoPath, ["diff", "--numstat"]), fileMap);
+  const porcelain = runGit(repoPath, ["status", "--porcelain"]);
+  if (porcelain) {
+    for (const line of porcelain.split(/\r?\n/)) {
+      if (line.length < 4) continue;
+      const xy = line.slice(0, 2);
+      const rawFile = line.slice(3).trim();
+      const arrowIdx = rawFile.indexOf(" -> ");
+      const filePath = arrowIdx !== -1 ? rawFile.slice(arrowIdx + 4) : rawFile;
+      const status = mapPorcelainStatus(xy);
+      const existing = fileMap.get(filePath);
+      if (existing) {
+        existing.status = status;
+      } else {
+        fileMap.set(filePath, {
+          path: filePath,
+          status,
+          insertions: 0,
+          deletions: 0
+        });
+      }
+    }
+  }
+  const files = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path));
+  let insertions = 0;
+  let deletions = 0;
+  for (const f of files) {
+    insertions += f.insertions;
+    deletions += f.deletions;
+  }
+  const stagedDiff = runGit(repoPath, ["diff", "--cached", "--no-color"]) || "";
+  const unstagedDiff = runGit(repoPath, ["diff", "--no-color"]) || "";
+  const combinedDiff = [stagedDiff.trim(), unstagedDiff.trim()].filter(Boolean).join("\n");
+  const { snippet, truncated } = capDiffSnippet(combinedDiff);
+  return {
+    available: true,
+    branch,
+    worktreePath,
+    isLinkedWorktree,
+    worktrees,
+    files,
+    totalFiles: files.length,
+    insertions,
+    deletions,
+    diffSnippet: snippet,
+    truncated
+  };
+}
+
+// server/services/evidenceService.ts
+var ALLOWED_EVIDENCE_GATES = [
+  "verifyCommand",
+  "gate-qa",
+  "audit-ux",
+  "check-loc"
+];
+var SAFE_TASK_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+var MAX_RAW_OUTPUT_BYTES = 16 * 1024;
+var VERIFY_CMD_TIMEOUT_MS = 15e3;
+var PLAYBOOK_GATE_TIMEOUT_MS = 25e3;
+var EvidenceValidationError = class extends Error {
+  statusCode = 400;
+  constructor(message) {
+    super(message);
+    this.name = "EvidenceValidationError";
+  }
+};
+function isEvidenceGateName(value) {
+  return typeof value === "string" && ALLOWED_EVIDENCE_GATES.includes(value);
+}
+function assertSafeTaskId(taskId) {
+  if (typeof taskId !== "string" || !SAFE_TASK_ID_PATTERN.test(taskId.trim())) {
+    throw new EvidenceValidationError(
+      `Invalid taskId '${String(taskId)}'. Only alphanumeric characters, hyphens, and underscores are allowed.`
+    );
+  }
+  return taskId.trim();
+}
+function resolveEvidenceFilePath(repoPath, taskId) {
+  const safeId = assertSafeTaskId(taskId);
+  const evidenceDir = path18.resolve(repoPath, ".gripm", "evidence");
+  const targetPath = path18.resolve(evidenceDir, `${safeId}.json`);
+  const rel = path18.relative(evidenceDir, targetPath);
+  if (rel.startsWith("..") || path18.isAbsolute(rel)) {
+    throw new EvidenceValidationError("Resolved evidence path escapes .gripm/evidence directory.");
+  }
+  return targetPath;
+}
+function readCachedEvidence(repoPath, taskId) {
+  const filePath = resolveEvidenceFilePath(repoPath, taskId);
+  if (!fs17.existsSync(filePath)) return null;
+  try {
+    const raw = fs17.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || typeof parsed.gates !== "object" || !parsed.gates) {
+      return null;
+    }
+    const acChecks = parsed.acChecks && typeof parsed.acChecks === "object" && !Array.isArray(parsed.acChecks) ? parsed.acChecks : void 0;
+    return {
+      version: 1,
+      taskId: assertSafeTaskId(taskId),
+      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : (/* @__PURE__ */ new Date()).toISOString(),
+      gates: parsed.gates,
+      ...acChecks ? { acChecks } : {}
+    };
+  } catch {
+    return null;
+  }
+}
+function writeCachedEvidence(repoPath, taskId, gates, acChecks) {
+  const safeId = assertSafeTaskId(taskId);
+  const filePath = resolveEvidenceFilePath(repoPath, safeId);
+  const payload = {
+    version: 1,
+    taskId: safeId,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    gates,
+    ...acChecks && Object.keys(acChecks).length > 0 ? { acChecks } : {}
+  };
+  atomicWriteFileSync(filePath, JSON.stringify(payload, null, 2) + "\n", "utf8");
+  return payload;
+}
+function getTaskEvidence(repoPath, taskId, claimedBy = null) {
+  const safeId = assertSafeTaskId(taskId);
+  const resolvedRepo = path18.resolve(repoPath);
+  const cached = readCachedEvidence(resolvedRepo, safeId);
+  const git = collectGitEvidence(resolvedRepo);
+  return {
+    taskId: safeId,
+    repoPath: resolvedRepo,
+    claimedBy: claimedBy || null,
+    git,
+    gates: cached?.gates || {},
+    ...cached?.acChecks ? { acChecks: cached.acChecks } : {},
+    cacheUpdatedAt: cached?.updatedAt || null,
+    collectedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function resolvePlaybookScript(repoPath, scriptName, disablePkgFallback = false) {
+  const localCandidate = path18.join(repoPath, "node_modules", "@gripm", "playbook", "scripts", scriptName);
+  if (fs17.existsSync(localCandidate)) return localCandidate;
+  if (!disablePkgFallback) {
+    const pkgCandidate = path18.join(PKG_ROOT, "node_modules", "@gripm", "playbook", "scripts", scriptName);
+    if (fs17.existsSync(pkgCandidate)) return pkgCandidate;
+  }
+  return null;
+}
+function spawnCommandBounded(executable, args, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let stderr = "";
+    let truncated = false;
+    let timedOut = false;
+    let settled = false;
+    const isWinCmd = process.platform === "win32" && /\.(cmd|bat)$/i.test(executable);
+    const child = spawn(executable, args, {
+      cwd,
+      shell: isWinCmd,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        CI: "true",
+        NO_COLOR: "1",
+        GIT_TERMINAL_PROMPT: "0"
+      }
+    });
+    const appendBounded = (current, chunk) => {
+      const next = current + chunk.toString("utf8");
+      if (Buffer.byteLength(next, "utf8") > MAX_RAW_OUTPUT_BYTES) {
+        truncated = true;
+        return Buffer.from(next, "utf8").subarray(0, MAX_RAW_OUTPUT_BYTES).toString("utf8");
+      }
+      return next;
+    };
+    child.stdout?.on("data", (chunk) => {
+      stdout = appendBounded(stdout, chunk);
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr = appendBounded(stderr, chunk);
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        child.kill("SIGTERM");
+        setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+          }
+        }, 1e3).unref();
+      } catch {
+      }
+    }, timeoutMs);
+    timer.unref();
+    const finish = (exitCode, errMsg) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (errMsg && !stderr) stderr = errMsg;
+      resolve({ exitCode, stdout, stderr, timedOut, truncated });
+    };
+    child.on("error", (err) => finish(null, err.message));
+    child.on("close", (code) => finish(code));
+  });
+}
+function tryParseJsonObject(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.startsWith("{") && !trimmed.startsWith("[")) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed;
+    }
+    if (Array.isArray(parsed)) {
+      return { items: parsed };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+function buildGateSummary(gate, status, exitCode, structured, timedOut) {
+  if (timedOut) return `${gate} timed out before completing.`;
+  if (status === "unavailable") return `${gate} script is not installed in this repository.`;
+  if (gate === "check-loc" && structured) {
+    const violations = Array.isArray(structured.violations) ? structured.violations.length : 0;
+    const warnings = Array.isArray(structured.warnings) ? structured.warnings.length : 0;
+    return `LOC check: ${violations} violation(s), ${warnings} warning(s).`;
+  }
+  if (gate === "audit-ux" && structured) {
+    const total = typeof structured.total === "number" ? structured.total : Array.isArray(structured.findings) ? structured.findings.length : 0;
+    return `UX audit: ${total} finding(s) reported.`;
+  }
+  if (status === "pass") return `${gate} passed (exit code 0).`;
+  return `${gate} failed (exit code ${exitCode ?? "unknown"}).`;
+}
+async function runEvidenceGate(repoPath, taskId, options) {
+  const safeId = assertSafeTaskId(taskId);
+  const resolvedRepo = path18.resolve(repoPath);
+  if (!isEvidenceGateName(options.gate)) {
+    throw new EvidenceValidationError(
+      `Unsupported gate '${String(options.gate)}'. Allowed: ${ALLOWED_EVIDENCE_GATES.join(", ")}.`
+    );
+  }
+  let executable = "";
+  let args = [];
+  let displayCommand = "";
+  let timeoutMs = options.timeoutMs ?? PLAYBOOK_GATE_TIMEOUT_MS;
+  let unavailableReason = null;
+  if (options.gate === "verifyCommand") {
+    const cmd = options.verifyCommand || "";
+    const validation = validateVerifyCommand(cmd, resolvedRepo);
+    if (!validation.valid || !validation.command) {
+      throw new EvidenceValidationError(
+        `[SEC-01] Verification command rejected: ${validation.reason || "Unauthorized command."}`
+      );
+    }
+    const tokens = validation.command.split(/\s+/);
+    const baseBin = tokens[0];
+    executable = process.platform === "win32" && ["npm", "npx", "pnpm", "yarn"].includes(baseBin.toLowerCase()) ? `${baseBin}.cmd` : baseBin;
+    args = tokens.slice(1);
+    displayCommand = validation.command;
+    timeoutMs = options.timeoutMs ?? VERIFY_CMD_TIMEOUT_MS;
+  } else if (options.gate === "check-loc") {
+    const scriptPath = resolvePlaybookScript(resolvedRepo, "check-loc.mjs", options.disablePkgFallback);
+    displayCommand = "playbook check-loc --json";
+    if (!scriptPath) {
+      unavailableReason = "Playbook check-loc script is not installed in node_modules/@gripm/playbook.";
+    } else {
+      executable = process.execPath;
+      args = [scriptPath, "--json"];
+    }
+  } else if (options.gate === "audit-ux") {
+    const scriptPath = resolvePlaybookScript(resolvedRepo, "audit-ux-code.cjs", options.disablePkgFallback);
+    displayCommand = "playbook audit-ux --json";
+    if (!scriptPath) {
+      unavailableReason = "Playbook audit-ux script is not installed in node_modules/@gripm/playbook.";
+    } else {
+      executable = process.execPath;
+      args = [scriptPath, "--json"];
+    }
+  } else if (options.gate === "gate-qa") {
+    const scriptPath = resolvePlaybookScript(resolvedRepo, "gate-qa.mjs", options.disablePkgFallback);
+    displayCommand = `playbook gate-qa ${safeId}`;
+    if (!scriptPath) {
+      unavailableReason = "Playbook gate-qa script is not installed in node_modules/@gripm/playbook.";
+    } else {
+      executable = process.execPath;
+      args = [scriptPath, safeId];
+    }
+  }
+  const startedAt = Date.now();
+  let run;
+  if (unavailableReason) {
+    run = {
+      gate: options.gate,
+      status: "unavailable",
+      exitCode: null,
+      ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs: 0,
+      command: displayCommand,
+      summary: unavailableReason,
+      structured: null,
+      rawOutput: "",
+      truncated: false
+    };
+  } else {
+    const execResult = await spawnCommandBounded(executable, args, resolvedRepo, timeoutMs);
+    const durationMs = Date.now() - startedAt;
+    const structured = tryParseJsonObject(execResult.stdout);
+    const rawCombined = [execResult.stdout.trim(), execResult.stderr.trim()].filter(Boolean).join("\n");
+    const rawOutput = Buffer.byteLength(rawCombined, "utf8") > MAX_RAW_OUTPUT_BYTES ? Buffer.from(rawCombined, "utf8").subarray(0, MAX_RAW_OUTPUT_BYTES).toString("utf8") : rawCombined;
+    const status = execResult.timedOut || execResult.exitCode === null ? "error" : execResult.exitCode === 0 ? "pass" : "fail";
+    run = {
+      gate: options.gate,
+      status,
+      exitCode: execResult.exitCode,
+      ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs,
+      command: displayCommand,
+      summary: buildGateSummary(options.gate, status, execResult.exitCode, structured, execResult.timedOut),
+      structured,
+      rawOutput,
+      truncated: execResult.truncated || rawOutput.length < rawCombined.length
+    };
+  }
+  const existing = readCachedEvidence(resolvedRepo, safeId);
+  const mergedGates = {
+    ...existing?.gates || {},
+    [options.gate]: run
+  };
+  writeCachedEvidence(resolvedRepo, safeId, mergedGates, existing?.acChecks);
+  const evidence = getTaskEvidence(resolvedRepo, safeId, options.claimedBy ?? null);
+  return { run, evidence };
+}
+
+// server/services/acCheckValidator.ts
+import fs18 from "node:fs";
+import path19 from "node:path";
+var ALLOWED_KINDS = ["script", "rule", "gate", "test"];
+var ALLOWED_GATES = /* @__PURE__ */ new Set(["check-loc", "qa"]);
+var SHELL_METACHARS_RE = /[|&;`$()<>\n\r'"]/;
+var WHITESPACE_RE = /\s/;
+var SCRIPT_NAME_RE = /^[a-zA-Z0-9:_\-.]+$/;
+var RULE_ID_RE = /^UX-\d{3}$/;
+var TEST_PATH_RE = /^[a-zA-Z0-9_\-./]+\.(js|mjs|cjs|ts)$/;
+function readPackageScripts(repoPath) {
+  const pkgPath = path19.join(repoPath, "package.json");
+  if (!fs18.existsSync(pkgPath)) return null;
+  try {
+    const parsed = JSON.parse(fs18.readFileSync(pkgPath, "utf8"));
+    if (parsed && typeof parsed.scripts === "object" && parsed.scripts !== null) {
+      return parsed.scripts;
+    }
+    return {};
+  } catch {
+    return null;
+  }
+}
+function validateAcCheck(spec, repoPath) {
+  if (!spec || typeof spec !== "object") {
+    return { valid: false, reason: "Missing declarative check specification." };
+  }
+  if (!ALLOWED_KINDS.includes(spec.kind)) {
+    return {
+      valid: false,
+      reason: `Unsupported check kind '${String(spec.kind)}'. Allowed: ${ALLOWED_KINDS.join(", ")}.`
+    };
+  }
+  if (typeof spec.target !== "string" || !spec.target.trim()) {
+    return { valid: false, reason: "Check target must be a non-empty string." };
+  }
+  const target = spec.target.trim();
+  if (SHELL_METACHARS_RE.test(target)) {
+    return {
+      valid: false,
+      reason: "Check target contains forbidden shell metacharacters."
+    };
+  }
+  if (WHITESPACE_RE.test(target)) {
+    return {
+      valid: false,
+      reason: "Check target must not contain whitespace."
+    };
+  }
+  if (target.includes("..")) {
+    return {
+      valid: false,
+      reason: "Check target must not contain '..' path traversal sequences."
+    };
+  }
+  if (path19.isAbsolute(target) || target.startsWith("/") || target.startsWith("\\") || /^[a-zA-Z]:[/\\]/.test(target)) {
+    return {
+      valid: false,
+      reason: "Check target must not be an absolute path."
+    };
+  }
+  const resolvedRepo = path19.resolve(repoPath);
+  if (spec.kind === "script") {
+    if (!SCRIPT_NAME_RE.test(target)) {
+      return {
+        valid: false,
+        reason: `Invalid npm script name '${target}'.`
+      };
+    }
+    const scripts = readPackageScripts(resolvedRepo);
+    if (!scripts || !Object.prototype.hasOwnProperty.call(scripts, target)) {
+      return {
+        valid: false,
+        reason: `Script '${target}' is not defined in package.json.`
+      };
+    }
+    const cmd = target === "test" ? "npm test" : `npm run ${target}`;
+    const gatekeeper = validateVerifyCommand(cmd, resolvedRepo);
+    if (!gatekeeper.valid) {
+      return {
+        valid: false,
+        reason: gatekeeper.reason || `Script '${target}' rejected by SEC-01 validator.`
+      };
+    }
+    const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
+    const args2 = target === "test" ? ["test"] : ["run", target];
+    return { valid: true, executable: npmBin, args: args2, displayCommand: cmd };
+  }
+  if (spec.kind === "rule") {
+    if (!RULE_ID_RE.test(target)) {
+      return {
+        valid: false,
+        reason: `Invalid UX rule ID '${target}'. Expected uppercase format UX-NNN.`
+      };
+    }
+    return { valid: true, displayCommand: `playbook audit-ux --json (rule:${target})` };
+  }
+  if (spec.kind === "gate") {
+    if (!ALLOWED_GATES.has(target)) {
+      return {
+        valid: false,
+        reason: `Unsupported gate '${target}'. Allowed gates: check-loc, qa.`
+      };
+    }
+    return {
+      valid: true,
+      displayCommand: target === "check-loc" ? "playbook check-loc --json" : "playbook gate-qa"
+    };
+  }
+  if (!TEST_PATH_RE.test(target)) {
+    return {
+      valid: false,
+      reason: `Invalid relative test path '${target}'. Allowed extensions: .js, .mjs, .cjs, .ts.`
+    };
+  }
+  const fullPath = path19.resolve(resolvedRepo, target);
+  const rel = path19.relative(resolvedRepo, fullPath);
+  if (rel.startsWith("..") || path19.isAbsolute(rel)) {
+    return {
+      valid: false,
+      reason: `Test path '${target}' escapes the repository root.`
+    };
+  }
+  if (!fs18.existsSync(fullPath)) {
+    return {
+      valid: false,
+      reason: `Test file '${target}' does not exist in repository.`
+    };
+  }
+  try {
+    const stat = fs18.statSync(fullPath);
+    if (!stat.isFile()) {
+      return {
+        valid: false,
+        reason: `Test path '${target}' is not a regular file.`
+      };
+    }
+    const realRepo = fs18.realpathSync(resolvedRepo);
+    const realTarget = fs18.realpathSync(fullPath);
+    const realRel = path19.relative(realRepo, realTarget);
+    if (realRel.startsWith("..") || path19.isAbsolute(realRel)) {
+      return {
+        valid: false,
+        reason: `Test file '${target}' resolves outside the repository root.`
+      };
+    }
+  } catch {
+    return {
+      valid: false,
+      reason: `Cannot inspect test file '${target}'.`
+    };
+  }
+  const args = target.endsWith(".ts") ? ["--experimental-strip-types", target] : [target];
+  return {
+    valid: true,
+    executable: process.execPath,
+    args,
+    displayCommand: `node ${args.join(" ")}`
+  };
+}
+
+// server/services/acCheckRunner.ts
+var AC_CHECK_TIMEOUT_MS = 2e4;
+var AcCheckValidationError = class extends Error {
+  statusCode;
+  valid = false;
+  rejected;
+  run;
+  constructor(message, statusCode = 400, options) {
+    super(message);
+    this.name = "AcCheckValidationError";
+    this.statusCode = statusCode;
+    this.rejected = options?.rejected ?? false;
+    this.run = options?.run;
+  }
+};
+function capOutput(raw) {
+  if (!raw) return { text: "", truncated: false };
+  if (Buffer.byteLength(raw, "utf8") > MAX_RAW_OUTPUT_BYTES) {
+    return {
+      text: Buffer.from(raw, "utf8").subarray(0, MAX_RAW_OUTPUT_BYTES).toString("utf8"),
+      truncated: true
+    };
+  }
+  return { text: raw, truncated: false };
+}
+function extractUxFindings(structured) {
+  if (!structured) return [];
+  const list = Array.isArray(structured.findings) ? structured.findings : Array.isArray(structured.items) ? structured.items : Array.isArray(structured.violations) ? structured.violations : [];
+  return list.filter((item) => Boolean(item && typeof item === "object"));
+}
+function matchesRuleId(finding, ruleId) {
+  const candidates = [finding.ruleId, finding.rule, finding.id, finding.code];
+  return candidates.some((c5) => typeof c5 === "string" && c5.trim().toUpperCase() === ruleId);
+}
+async function runAcCheck(project, taskId, acIndex, options = {}) {
+  const safeId = assertSafeTaskId(taskId);
+  if (!Number.isInteger(acIndex) || acIndex < 1) {
+    throw new AcCheckValidationError(
+      `Invalid acIndex '${String(acIndex)}'. Must be a positive 1-indexed integer.`,
+      400
+    );
+  }
+  if (!project.repoPath) {
+    throw new AcCheckValidationError("Project has no repository path configured.", 400);
+  }
+  const resolvedRepo = path20.resolve(project.repoPath);
+  let task;
+  try {
+    const lookup = BacklogService.getTask(project, safeId);
+    task = lookup?.found ? lookup.task : null;
+  } catch {
+    task = null;
+  }
+  if (!task) {
+    throw new AcCheckValidationError(`Task '${safeId}' not found.`, 404);
+  }
+  const acList = task.acceptanceCriteriaList || task.acceptanceCriteria || [];
+  const ac = acList.find((item) => item.index === acIndex);
+  if (!ac) {
+    throw new AcCheckValidationError(`Acceptance criterion #${acIndex} not found on task '${safeId}'.`, 400);
+  }
+  if (!ac.check) {
+    throw new AcCheckValidationError(
+      `Acceptance criterion #${acIndex} on task '${safeId}' has no declarative [check: ...] reference.`,
+      400
+    );
+  }
+  const validation = validateAcCheck(ac.check, resolvedRepo);
+  if (!validation.valid) {
+    const reason = validation.reason || "Disallowed check specification.";
+    const rejectedRun = {
+      acIndex,
+      check: ac.check,
+      status: "error",
+      exitCode: null,
+      ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs: 0,
+      command: ac.check.raw || `${ac.check.kind}:${ac.check.target}`,
+      summary: `[SEC-01] Check rejected: ${reason}`,
+      rawOutput: "",
+      truncated: false,
+      valid: false,
+      rejected: true,
+      reason
+    };
+    throw new AcCheckValidationError(rejectedRun.summary, 400, {
+      rejected: true,
+      run: rejectedRun
+    });
+  }
+  const timeoutMs = options.timeoutMs ?? AC_CHECK_TIMEOUT_MS;
+  const claimedBy = typeof task.claimedBy === "string" && task.claimedBy.trim() ? task.claimedBy.trim() : null;
+  const startedAt = Date.now();
+  let run;
+  if (ac.check.kind === "gate") {
+    const gateName = ac.check.target === "check-loc" ? "check-loc" : "gate-qa";
+    const gateOutcome = await runEvidenceGate(resolvedRepo, safeId, {
+      gate: gateName,
+      claimedBy,
+      timeoutMs,
+      disablePkgFallback: options.disablePkgFallback
+    });
+    run = {
+      acIndex,
+      check: ac.check,
+      status: gateOutcome.run.status,
+      exitCode: gateOutcome.run.exitCode,
+      ranAt: gateOutcome.run.ranAt,
+      durationMs: gateOutcome.run.durationMs,
+      command: gateOutcome.run.command,
+      summary: gateOutcome.run.summary,
+      rawOutput: gateOutcome.run.rawOutput,
+      truncated: gateOutcome.run.truncated,
+      valid: true
+    };
+  } else if (ac.check.kind === "rule") {
+    const scriptPath = resolvePlaybookScript(resolvedRepo, "audit-ux-code.cjs", options.disablePkgFallback);
+    const displayCommand = validation.displayCommand || `playbook audit-ux --json (rule:${ac.check.target})`;
+    if (!scriptPath) {
+      run = {
+        acIndex,
+        check: ac.check,
+        status: "unavailable",
+        exitCode: null,
+        ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+        durationMs: 0,
+        command: displayCommand,
+        summary: "Playbook audit-ux script is not installed in node_modules/@gripm/playbook.",
+        rawOutput: "",
+        truncated: false,
+        valid: true
+      };
+    } else {
+      const execResult = await spawnCommandBounded(
+        process.execPath,
+        [scriptPath, "--json"],
+        resolvedRepo,
+        timeoutMs
+      );
+      const durationMs = Date.now() - startedAt;
+      const structured = tryParseJsonObject(execResult.stdout);
+      if (execResult.timedOut) {
+        run = {
+          acIndex,
+          check: ac.check,
+          status: "error",
+          exitCode: execResult.exitCode,
+          ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+          durationMs,
+          command: displayCommand,
+          summary: `Rule ${ac.check.target} timed out before completing.`,
+          rawOutput: capOutput([execResult.stdout.trim(), execResult.stderr.trim()].filter(Boolean).join("\n")).text,
+          truncated: execResult.truncated,
+          valid: true
+        };
+      } else if (structured) {
+        const allFindings = extractUxFindings(structured);
+        const matching = allFindings.filter((f) => matchesRuleId(f, ac.check.target));
+        const status = matching.length === 0 ? "pass" : "fail";
+        const exitCode = matching.length === 0 ? 0 : 1;
+        const formatted = matching.length > 0 ? JSON.stringify(matching, null, 2) : `0 findings for ${ac.check.target} (${allFindings.length} total findings scanned).`;
+        const capped = capOutput(formatted);
+        run = {
+          acIndex,
+          check: ac.check,
+          status,
+          exitCode,
+          ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+          durationMs,
+          command: displayCommand,
+          summary: `Rule ${ac.check.target}: ${matching.length} finding(s) detected.`,
+          rawOutput: capped.text,
+          truncated: execResult.truncated || capped.truncated,
+          valid: true
+        };
+      } else {
+        const combined = [execResult.stdout.trim(), execResult.stderr.trim()].filter(Boolean).join("\n");
+        const capped = capOutput(combined);
+        run = {
+          acIndex,
+          check: ac.check,
+          status: "error",
+          exitCode: execResult.exitCode,
+          ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+          durationMs,
+          command: displayCommand,
+          summary: `Rule ${ac.check.target}: audit-ux did not return valid JSON output.`,
+          rawOutput: capped.text,
+          truncated: execResult.truncated || capped.truncated,
+          valid: true
+        };
+      }
+    }
+  } else {
+    const execResult = await spawnCommandBounded(
+      validation.executable,
+      validation.args,
+      resolvedRepo,
+      timeoutMs
+    );
+    const durationMs = Date.now() - startedAt;
+    const combined = [execResult.stdout.trim(), execResult.stderr.trim()].filter(Boolean).join("\n");
+    const capped = capOutput(combined);
+    const status = execResult.timedOut || execResult.exitCode === null ? "error" : execResult.exitCode === 0 ? "pass" : "fail";
+    const summary = execResult.timedOut ? `${ac.check.kind}:${ac.check.target} timed out before completing.` : status === "pass" ? `${ac.check.kind}:${ac.check.target} passed (exit code 0).` : `${ac.check.kind}:${ac.check.target} failed (exit code ${execResult.exitCode ?? "unknown"}).`;
+    run = {
+      acIndex,
+      check: ac.check,
+      status,
+      exitCode: execResult.exitCode,
+      ranAt: (/* @__PURE__ */ new Date()).toISOString(),
+      durationMs,
+      command: validation.displayCommand || `${ac.check.kind}:${ac.check.target}`,
+      summary,
+      rawOutput: capped.text,
+      truncated: execResult.truncated || capped.truncated,
+      valid: true
+    };
+  }
+  const existing = readCachedEvidence(resolvedRepo, safeId);
+  const mergedAcChecks = {
+    ...existing?.acChecks || {},
+    [acIndex]: run
+  };
+  writeCachedEvidence(resolvedRepo, safeId, existing?.gates || {}, mergedAcChecks);
+  let acChecked = Boolean(ac.checked);
+  if (options.autoCheck === true && run.status === "pass" && run.exitCode === 0) {
+    if (!ac.checked) {
+      BacklogService.updateTask(project, safeId, { toggleAcIndex: acIndex });
+    }
+    acChecked = true;
+  }
+  const evidence = getTaskEvidence(resolvedRepo, safeId, claimedBy);
+  return { run, evidence, acChecked };
+}
+
+// scripts/cliHelpAgent.js
+function printNextHelp() {
+  console.log(`
+  gripm next - Return highest-priority actionable tasks
+
+  Usage:
+    gripm next [options]
+
+  Options:
+    --status <status>        Filter by status (e.g. draft, doing, review)
+    --priority <priority>    Filter by priority (urgent, high, medium, low)
+    --limit <n>              Maximum number of tasks to return (default: 5)
+    --repo, -r <path>        Target repository root (default: current directory)
+    --json                   Emit compact structured JSON output
+    --help, -h               Show this help
+`);
+}
+function printTaskHelp() {
+  console.log(`
+  gripm task - Read or atomically update a single task
+
+  Usage:
+    gripm task <ID> [--repo <path>] [--json]
+    gripm task update <ID> [options]
+
+  Update Options:
+    --status <status>        New status (draft, doing, review, ready, blocked, dismissed, ideas)
+    --priority <priority>    New priority (urgent, high, medium, low)
+    --title <title>          Updated task title
+    --sprint <name>          Assign sprint
+    --milestone <name>       Assign milestone
+    --claim <agent>          Actor ID to stamp claimed_by (e.g. "claude:dev-1")
+    --check-ac <index>       1-indexed Acceptance Criterion to mark checked (- [x])
+    --check-all-acs          Mark all Acceptance Criteria checked
+    --force                  Bypass Gatekeeper transition checks
+    --repo, -r <path>        Target repository root (default: current directory)
+    --json                   Emit compact structured JSON output
+    --help, -h               Show this help
+`);
+}
+function printEvidenceHelp() {
+  console.log(`
+  gripm evidence - Collect deterministic task or taskless diff evidence
+
+  Usage:
+    gripm evidence <ID> [--repo <path>] [--json]
+    gripm evidence --base <ref> [--repo <path>] [--json]
+    gripm evidence --diff [--base <ref>] [--repo <path>] [--json]
+
+  Description:
+    With a task ID, collects git diff stats, task ACs, cached gate runs, and health summary.
+    In taskless mode (--base <ref> or --diff), collects branch, base ref, changed files,
+    diffstat, and repo health summary without requiring a backlog task file.
+
+  Options:
+    --base <ref>             Git base ref for taskless diff evidence (e.g. main, HEAD~1)
+    --diff                   Run taskless diff evidence (defaults base ref to main or HEAD)
+    --repo, -r <path>        Target repository root (default: current directory)
+    --json                   Emit compact structured JSON output
+    --help, -h               Show this help
+`);
+}
+function printCheckHelp() {
+  console.log(`
+  gripm check - Execute declarative executable AC checks for a task
+
+  Usage:
+    gripm check <ID> [options]
+
+  Description:
+    Runs declarative [check: ...] acceptance criteria checks attached to <ID>.
+    Exits 0 if all checks pass, or 1 if any check fails or the task is missing.
+
+  Options:
+    --ac <index>             Run only a specific 1-indexed Acceptance Criterion check
+    --auto-check             Mark passing ACs as checked (- [x]) automatically
+    --repo, -r <path>        Target repository root (default: current directory)
+    --json                   Emit compact structured JSON output
+    --help, -h               Show this help
+`);
+}
+
+// scripts/cliAgentCommands.ts
+var PRIORITY_RANK = {
+  p0: 0,
+  urgent: 0,
+  critical: 0,
+  p1: 1,
+  high: 1,
+  p2: 2,
+  medium: 2,
+  p3: 3,
+  low: 3
+};
+var ACTIONABLE_STATUS_RANK = {
+  doing: 0,
+  review: 1,
+  draft: 2,
+  blocked: 3
+};
+function getFlagValue2(args, flags) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    for (const flag of flags) {
+      if (arg === flag && args[i + 1] && !args[i + 1].startsWith("-")) {
+        return args[i + 1];
+      }
+      if (arg.startsWith(`${flag}=`)) {
+        return arg.slice(flag.length + 1);
+      }
+    }
+  }
+  return void 0;
+}
+function getPositionalArgs(args, valueFlags) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (valueFlags.has(arg)) {
+      i++;
+      continue;
+    }
+    if (!arg.startsWith("-")) {
+      out.push(arg);
+    }
+  }
+  return out;
+}
+function resolveCliProject(repoArg) {
+  const repoPath = path21.resolve(repoArg || process.cwd());
+  const identity = resolveProjectIdentity(repoPath);
+  const hasMd = fs19.existsSync(path21.join(repoPath, "backlog", "tasks"));
+  const hasJson = fs19.existsSync(path21.join(repoPath, ".gripm", "backlog.json"));
+  return {
+    id: identity.id,
+    name: identity.name,
+    codePrefix: identity.codePrefix,
+    repoPath,
+    storageType: hasMd || !hasJson ? "markdown" : "json",
+    backlogDir: "backlog",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function sortActionableTasks(tasks) {
+  return [...tasks].sort((a, b) => {
+    const pA = PRIORITY_RANK[String(a.priority || "medium").toLowerCase()] ?? 4;
+    const pB = PRIORITY_RANK[String(b.priority || "medium").toLowerCase()] ?? 4;
+    if (pA !== pB) return pA - pB;
+    const sA = ACTIONABLE_STATUS_RANK[String(a.status || "draft").toLowerCase()] ?? 9;
+    const sB = ACTIONABLE_STATUS_RANK[String(b.status || "draft").toLowerCase()] ?? 9;
+    if (sA !== sB) return sA - sB;
+    const idA = String(a.code || a.id || "");
+    const idB = String(b.code || b.id || "");
+    return idA.localeCompare(idB, void 0, { numeric: true });
+  });
+}
+function toCompactTask(task) {
+  const acList = task.acceptanceCriteriaList || task.acceptanceCriteria || [];
+  return {
+    id: task.code || task.id || "",
+    title: task.title || "",
+    status: task.status || "draft",
+    priority: task.priority || "medium",
+    type: task.type || "feature",
+    milestone: task.milestone || task.targetSprint || null,
+    claimedBy: task.claimedBy || null,
+    acDone: acList.filter((a) => a.checked).length,
+    acTotal: acList.length
+  };
+}
+function emitCliError(asJson, message) {
+  if (asJson) {
+    console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+  } else {
+    console.error(`  x ${message}`);
+  }
+  process.exitCode = 1;
+}
+function runNextCommand(args = []) {
+  if (args.includes("--help") || args.includes("-h")) {
+    printNextHelp();
+    return;
+  }
+  const asJson = args.includes("--json");
+  const repoArg = getFlagValue2(args, ["--repo", "-r"]);
+  const statusArg = getFlagValue2(args, ["--status"]);
+  const priorityArg = getFlagValue2(args, ["--priority"]);
+  const limitArg = getFlagValue2(args, ["--limit", "-n"]);
+  let limit = 5;
+  if (limitArg !== void 0) {
+    const parsed = Number.parseInt(limitArg, 10);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      emitCliError(asJson, `Invalid --limit value '${limitArg}'. Must be a positive integer.`);
+      return;
+    }
+    limit = parsed;
+  }
+  const project = resolveCliProject(repoArg);
+  let tasks = BacklogService.listTasks(project, { includeDeleted: false });
+  if (statusArg) {
+    const normStatus = normalizeStatus(statusArg);
+    tasks = tasks.filter((t) => normalizeStatus(t.status || "draft") === normStatus);
+  } else {
+    const actionable = /* @__PURE__ */ new Set(["draft", "doing", "review", "blocked"]);
+    tasks = tasks.filter((t) => actionable.has(normalizeStatus(t.status || "draft")));
+  }
+  if (priorityArg) {
+    const normPriority = normalizePriority(priorityArg);
+    tasks = tasks.filter((t) => normalizePriority(t.priority || "medium") === normPriority);
+  }
+  const ordered = sortActionableTasks(tasks);
+  const sliced = ordered.slice(0, limit).map(toCompactTask);
+  if (asJson) {
+    console.log(JSON.stringify({
+      ok: true,
+      project: { id: project.id, name: project.name, storage: project.storageType },
+      total: ordered.length,
+      showing: sliced.length,
+      items: sliced
+    }, null, 2));
+    return;
+  }
+  if (sliced.length === 0) {
+    console.log("  No actionable tasks found.");
+    return;
+  }
+  console.log(`  Next actionable tasks (${sliced.length}/${ordered.length}):`);
+  for (const item of sliced) {
+    console.log(`  - [${item.id}] (${item.status}/${item.priority}) ${item.title} [${item.acDone}/${item.acTotal} AC]`);
+  }
+}
+function runTaskCommand(args = []) {
+  if (args.includes("--help") || args.includes("-h")) {
+    printTaskHelp();
+    return;
+  }
+  const asJson = args.includes("--json");
+  const repoArg = getFlagValue2(args, ["--repo", "-r"]);
+  const valueFlags = /* @__PURE__ */ new Set([
+    "--repo",
+    "-r",
+    "--status",
+    "--priority",
+    "--title",
+    "-t",
+    "--sprint",
+    "-s",
+    "--milestone",
+    "--claim",
+    "--check-ac"
+  ]);
+  const positionals = getPositionalArgs(args, valueFlags);
+  const cleanPos = positionals[0] === "task" ? positionals.slice(1) : positionals;
+  const project = resolveCliProject(repoArg);
+  if (cleanPos[0] === "update") {
+    const taskId2 = cleanPos[1];
+    if (!taskId2) {
+      emitCliError(asJson, "Usage: gripm task update <ID> [--status ...] [--priority ...] [--claim <agent>] [--check-ac <index>] [--json]");
+      return;
+    }
+    const statusArg = getFlagValue2(args, ["--status"]);
+    const priorityArg = getFlagValue2(args, ["--priority"]);
+    const titleArg = getFlagValue2(args, ["--title", "-t"]);
+    const sprintArg = getFlagValue2(args, ["--sprint", "-s"]);
+    const milestoneArg = getFlagValue2(args, ["--milestone"]);
+    const claimArg = getFlagValue2(args, ["--claim"]);
+    const checkAcArg = getFlagValue2(args, ["--check-ac"]);
+    const checkAllAcs = args.includes("--check-all-acs");
+    const force = args.includes("--force");
+    const updates = {};
+    if (statusArg) updates.status = statusArg;
+    if (priorityArg) updates.priority = priorityArg;
+    if (titleArg) updates.title = titleArg;
+    if (sprintArg) updates.sprint = sprintArg;
+    if (milestoneArg) updates.milestone = milestoneArg;
+    if (claimArg) updates.claimedBy = claimArg;
+    if (checkAllAcs) updates.checkAllAcs = true;
+    try {
+      if (checkAcArg !== void 0) {
+        const idx = Number.parseInt(checkAcArg, 10);
+        if (!Number.isInteger(idx) || idx < 1) {
+          emitCliError(asJson, `Invalid --check-ac index '${checkAcArg}'. Must be a positive integer.`);
+          return;
+        }
+        const current = BacklogService.getTask(project, taskId2).task;
+        const acList = current.acceptanceCriteriaList || current.acceptanceCriteria || [];
+        const targetAc = acList.find((a) => a.index === idx);
+        if (!targetAc) {
+          emitCliError(asJson, `Acceptance criterion #${idx} not found on task '${taskId2}'.`);
+          return;
+        }
+        if (!targetAc.checked) {
+          updates.toggleAcIndex = idx;
+        }
+      }
+      const res = BacklogService.updateTask(project, taskId2, updates, {
+        actorId: claimArg,
+        force
+      });
+      if (asJson) {
+        console.log(JSON.stringify({
+          ok: true,
+          task: res.updatedTask,
+          ...res.warning ? { warning: res.warning } : {}
+        }, null, 2));
+      } else {
+        const updated = res.updatedTask;
+        console.log(`  Updated [${updated.code || updated.id}] (${updated.status}/${updated.priority}) - ${updated.title}`);
+      }
+    } catch (err) {
+      emitCliError(asJson, err instanceof Error ? err.message : String(err));
+    }
+    return;
+  }
+  const taskId = cleanPos[0];
+  if (!taskId) {
+    emitCliError(asJson, "Usage: gripm task <ID> [--json] | gripm task update <ID> [options]");
+    return;
+  }
+  try {
+    const res = BacklogService.getTask(project, taskId);
+    if (asJson) {
+      console.log(JSON.stringify({ ok: true, project: res.project, task: res.task }, null, 2));
+    } else {
+      const t = res.task;
+      const acList = t.acceptanceCriteriaList || t.acceptanceCriteria || [];
+      console.log(`  [${t.code || t.id}] (${t.status}/${t.priority}) - ${t.title}`);
+      if (acList.length > 0) {
+        for (const ac of acList) {
+          console.log(`    ${ac.checked ? "[x]" : "[ ]"} #${ac.index} ${ac.text}`);
+        }
+      }
+    }
+  } catch (err) {
+    emitCliError(asJson, err instanceof Error ? err.message : String(err));
+  }
+}
+async function runCheckCommand(args = []) {
+  if (args.includes("--help") || args.includes("-h")) {
+    printCheckHelp();
+    return;
+  }
+  const asJson = args.includes("--json");
+  const autoCheck = args.includes("--auto-check");
+  const repoArg = getFlagValue2(args, ["--repo", "-r"]);
+  const acArg = getFlagValue2(args, ["--ac"]);
+  const positionals = getPositionalArgs(args, /* @__PURE__ */ new Set(["--repo", "-r", "--ac"]));
+  const taskId = positionals[0] === "check" ? positionals[1] : positionals[0];
+  if (!taskId) {
+    emitCliError(asJson, "Usage: gripm check <ID> [--ac <index>] [--auto-check] [--repo <path>] [--json]");
+    return;
+  }
+  const project = resolveCliProject(repoArg);
+  let task;
+  try {
+    task = BacklogService.getTask(project, taskId).task;
+  } catch (err) {
+    emitCliError(asJson, err instanceof Error ? err.message : String(err));
+    return;
+  }
+  const acList = task.acceptanceCriteriaList || task.acceptanceCriteria || [];
+  const targetIndices = [];
+  if (acArg !== void 0) {
+    const idx = Number.parseInt(acArg, 10);
+    if (!Number.isInteger(idx) || idx < 1) {
+      emitCliError(asJson, `Invalid --ac value '${acArg}'. Must be a positive integer.`);
+      return;
+    }
+    targetIndices.push(idx);
+  } else {
+    for (const ac of acList) {
+      if (ac.check) targetIndices.push(ac.index);
+    }
+  }
+  const results = [];
+  let passed = 0;
+  let failed = 0;
+  for (const acIndex of targetIndices) {
+    try {
+      const outcome = await runAcCheck(project, task.code || task.id || taskId, acIndex, { autoCheck });
+      const ok = outcome.run.status === "pass" && outcome.run.exitCode === 0;
+      if (ok) passed++;
+      else failed++;
+      results.push({
+        acIndex,
+        status: outcome.run.status,
+        exitCode: outcome.run.exitCode,
+        summary: outcome.run.summary,
+        command: outcome.run.command,
+        acChecked: outcome.acChecked
+      });
+    } catch (err) {
+      failed++;
+      const message = err instanceof Error ? err.message : String(err);
+      const run = err instanceof AcCheckValidationError ? err.run : void 0;
+      results.push({
+        acIndex,
+        status: run?.status || "error",
+        exitCode: run?.exitCode ?? 1,
+        summary: message,
+        command: run?.command || "",
+        acChecked: false
+      });
+    }
+  }
+  const allPassed = failed === 0;
+  if (!allPassed) {
+    process.exitCode = 1;
+  }
+  const payload = {
+    ok: allPassed,
+    taskId: task.code || task.id || taskId,
+    totalChecks: results.length,
+    passed,
+    failed,
+    results
+  };
+  if (asJson) {
+    console.log(JSON.stringify(payload, null, 2));
+  } else {
+    console.log(`  AC Checks [${payload.taskId}]: ${passed}/${results.length} passed, ${failed} failed`);
+    for (const r of results) {
+      console.log(`    - AC #${r.acIndex} [${r.status}]: ${r.summary}`);
+    }
+  }
+}
+
+// scripts/cliEvidence.ts
+import fs23 from "node:fs";
+import path25 from "node:path";
+import { execFileSync as execFileSync2 } from "node:child_process";
+
+// server/services/auditService.ts
+init_audit_engine();
+async function scanCodebase2(targetPath, options) {
+  const result = await scanCodebase(targetPath, options);
+  const violations = (result.loc?.violations || []).map(
+    (v) => ({
+      file: v.file,
+      lines: v.lines,
+      status: v.status === "error" ? "error" : "warning"
+    })
+  );
+  const todos = (result.todos || []).map(
+    (t) => ({
+      id: t.id,
+      file: t.file,
+      line: t.line,
+      type: t.type === "FIXME" || t.type === "HACK" || t.type === "BUG" || t.type === "XXX" ? t.type : "TODO",
+      text: t.text,
+      snippet: t.snippet
+    })
+  );
+  return {
+    score: result.score,
+    ...Array.isArray(result.stack) ? { stack: result.stack } : {},
+    summary: {
+      totalFilesScanned: result.summary.totalFilesScanned,
+      locViolationsCount: result.summary.locViolationsCount,
+      suppressionsCount: result.summary.suppressionsCount,
+      todosCount: result.summary.todosCount,
+      testFramework: result.summary.testFramework ?? null,
+      verifyCommand: result.summary.verifyCommand ?? null,
+      ...result.summary.stack !== void 0 ? { stack: result.summary.stack } : {}
+    },
+    rules: result.rules,
+    loc: {
+      maxLines: result.loc.maxLines,
+      warnLines: result.loc.warnLines,
+      violations
+    },
+    quality: {
+      suppressions: result.quality.suppressions || []
+    },
+    todos,
+    tests: {
+      detected: Boolean(result.tests.detected),
+      framework: result.tests.framework ?? null,
+      verifyCommand: result.tests.verifyCommand ?? null,
+      hasTests: Boolean(result.tests.hasTests)
+    }
+  };
+}
+
+// scripts/cliEvidence.ts
+var GIT_TIMEOUT_MS = 5e3;
+var MAX_DIFF_BYTES2 = 24 * 1024;
+var MAX_DIFF_LINES2 = 300;
+function runGit2(repoPath, gitArgs) {
+  try {
+    return execFileSync2("git", gitArgs, {
+      cwd: repoPath,
+      encoding: "utf8",
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: 4 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        GIT_TERMINAL_PROMPT: "0",
+        GIT_ASKPASS: "echo",
+        GIT_PAGER: "cat"
+      }
+    });
+  } catch {
+    return null;
+  }
+}
+function getFlagValue3(args, flags) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    for (const flag of flags) {
+      if (arg === flag && args[i + 1] && !args[i + 1].startsWith("-")) {
+        return args[i + 1];
+      }
+      if (arg.startsWith(`${flag}=`)) {
+        return arg.slice(flag.length + 1);
+      }
+    }
+  }
+  return void 0;
+}
+function getPositionalArgs2(args, valueFlags) {
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (valueFlags.has(arg)) {
+      i++;
+      continue;
+    }
+    if (!arg.startsWith("-")) {
+      out.push(arg);
+    }
+  }
+  return out;
+}
+function parseNumstat(raw, map) {
+  if (!raw) return;
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = line.split("	");
+    if (parts.length < 3) continue;
+    const ins = parts[0] === "-" ? 0 : Number.parseInt(parts[0], 10) || 0;
+    const del = parts[1] === "-" ? 0 : Number.parseInt(parts[1], 10) || 0;
+    const filePath = parts.slice(2).join("	").trim();
+    if (!filePath) continue;
+    const existing = map.get(filePath);
+    if (existing) {
+      existing.insertions += ins;
+      existing.deletions += del;
+    } else {
+      map.set(filePath, { path: filePath, status: "modified", insertions: ins, deletions: del });
+    }
+  }
+}
+function mapStatusCode(xy) {
+  if (xy === "??") return "untracked";
+  if (xy.includes("R")) return "renamed";
+  if (xy.includes("D")) return "deleted";
+  if (xy.includes("A")) return "added";
+  return "modified";
+}
+function capDiff(raw) {
+  if (!raw) return { snippet: "", truncated: false };
+  let truncated = false;
+  let text = raw;
+  const lines = text.split(/\r?\n/);
+  if (lines.length > MAX_DIFF_LINES2) {
+    text = lines.slice(0, MAX_DIFF_LINES2).join("\n");
+    truncated = true;
+  }
+  if (Buffer.byteLength(text, "utf8") > MAX_DIFF_BYTES2) {
+    text = Buffer.from(text, "utf8").subarray(0, MAX_DIFF_BYTES2).toString("utf8");
+    truncated = true;
+  }
+  return { snippet: text, truncated };
+}
+function refExists(repoPath, ref) {
+  return runGit2(repoPath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) !== null;
+}
+function resolveDefaultBaseRef(repoPath) {
+  for (const candidate of ["main", "master", "HEAD"]) {
+    if (refExists(repoPath, candidate)) return candidate;
+  }
+  return null;
+}
+async function collectHealthSummary(repoPath) {
+  try {
+    const report = await scanCodebase2(repoPath);
+    return {
+      score: report.score,
+      totalFilesScanned: report.summary.totalFilesScanned,
+      locViolationsCount: report.summary.locViolationsCount,
+      suppressionsCount: report.summary.suppressionsCount,
+      todosCount: report.summary.todosCount,
+      testFramework: report.summary.testFramework
+    };
+  } catch {
+    return null;
+  }
+}
+async function collectTasklessEvidence(repoPath, explicitBase) {
+  const resolvedRepo = path25.resolve(repoPath);
+  const inside = runGit2(resolvedRepo, ["rev-parse", "--is-inside-work-tree"]);
+  if (!inside || inside.trim() !== "true") {
+    throw new Error(`Directory is not a git repository: ${resolvedRepo}`);
+  }
+  let baseRef = null;
+  if (explicitBase) {
+    if (!refExists(resolvedRepo, explicitBase)) {
+      throw new Error(`Base git ref '${explicitBase}' does not exist in ${resolvedRepo}.`);
+    }
+    baseRef = explicitBase;
+  } else {
+    baseRef = resolveDefaultBaseRef(resolvedRepo);
+  }
+  const branch = runGit2(resolvedRepo, ["rev-parse", "--abbrev-ref", "HEAD"])?.trim() || runGit2(resolvedRepo, ["symbolic-ref", "--short", "HEAD"])?.trim() || null;
+  const fileMap = /* @__PURE__ */ new Map();
+  if (baseRef && baseRef !== "HEAD") {
+    parseNumstat(runGit2(resolvedRepo, ["diff", "--numstat", `${baseRef}...HEAD`]), fileMap);
+  }
+  parseNumstat(runGit2(resolvedRepo, ["diff", "--cached", "--numstat"]), fileMap);
+  parseNumstat(runGit2(resolvedRepo, ["diff", "--numstat"]), fileMap);
+  const porcelain = runGit2(resolvedRepo, ["status", "--porcelain"]);
+  if (porcelain) {
+    for (const line of porcelain.split(/\r?\n/)) {
+      if (line.length < 4) continue;
+      const xy = line.slice(0, 2);
+      const rawFile = line.slice(3).trim();
+      const arrowIdx = rawFile.indexOf(" -> ");
+      const filePath = arrowIdx !== -1 ? rawFile.slice(arrowIdx + 4) : rawFile;
+      const status = mapStatusCode(xy);
+      const existing = fileMap.get(filePath);
+      if (existing) {
+        existing.status = status;
+      } else {
+        fileMap.set(filePath, { path: filePath, status, insertions: 0, deletions: 0 });
+      }
+    }
+  }
+  const files = Array.from(fileMap.values()).sort((a, b) => a.path.localeCompare(b.path));
+  let insertions = 0;
+  let deletions = 0;
+  for (const f of files) {
+    insertions += f.insertions;
+    deletions += f.deletions;
+  }
+  const parts = [];
+  if (baseRef && baseRef !== "HEAD") {
+    const branchDiff = runGit2(resolvedRepo, ["diff", "--no-color", `${baseRef}...HEAD`])?.trim();
+    if (branchDiff) parts.push(branchDiff);
+  }
+  const staged = runGit2(resolvedRepo, ["diff", "--cached", "--no-color"])?.trim();
+  const unstaged = runGit2(resolvedRepo, ["diff", "--no-color"])?.trim();
+  if (staged) parts.push(staged);
+  if (unstaged) parts.push(unstaged);
+  const { snippet, truncated } = capDiff(parts.join("\n"));
+  const health = await collectHealthSummary(resolvedRepo);
+  return {
+    ok: true,
+    mode: "taskless",
+    repoPath: resolvedRepo,
+    branch,
+    baseRef,
+    changedFiles: files.map((f) => f.path),
+    diffstat: {
+      totalFiles: files.length,
+      insertions,
+      deletions,
+      files
+    },
+    diffSnippet: snippet,
+    truncated,
+    health,
+    collectedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function buildProjectMeta(repoPath) {
+  const identity = resolveProjectIdentity(repoPath);
+  const hasMd = fs23.existsSync(path25.join(repoPath, "backlog", "tasks"));
+  const hasJson = fs23.existsSync(path25.join(repoPath, ".gripm", "backlog.json"));
+  return {
+    id: identity.id,
+    name: identity.name,
+    codePrefix: identity.codePrefix,
+    repoPath,
+    storageType: hasMd || !hasJson ? "markdown" : "json",
+    backlogDir: "backlog",
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+async function runEvidenceCommand(args = []) {
+  if (args.includes("--help") || args.includes("-h")) {
+    printEvidenceHelp();
+    return;
+  }
+  const asJson = args.includes("--json");
+  const repoArg = getFlagValue3(args, ["--repo", "-r"]);
+  const baseArg = getFlagValue3(args, ["--base"]);
+  const diffMode = args.includes("--diff");
+  const repoPath = path25.resolve(repoArg || process.cwd());
+  const positionals = getPositionalArgs2(args, /* @__PURE__ */ new Set(["--repo", "-r", "--base"]));
+  const taskId = positionals[0] === "evidence" ? positionals[1] : positionals[0];
+  const emitError = (message) => {
+    if (asJson) {
+      console.log(JSON.stringify({ ok: false, error: message }, null, 2));
+    } else {
+      console.error(`  x ${message}`);
+    }
+    process.exitCode = 1;
+  };
+  try {
+    if (baseArg || diffMode || !taskId) {
+      const payload2 = await collectTasklessEvidence(repoPath, baseArg);
+      if (asJson) {
+        console.log(JSON.stringify(payload2, null, 2));
+      } else {
+        console.log(`  Evidence (taskless) - branch: ${payload2.branch || "detached"}, base: ${payload2.baseRef || "working-tree"}`);
+        console.log(`  Files changed: ${payload2.diffstat.totalFiles} (+${payload2.diffstat.insertions} / -${payload2.diffstat.deletions})`);
+        if (payload2.health) {
+          console.log(`  Health score: ${payload2.health.score}/100 (LOC violations: ${payload2.health.locViolationsCount})`);
+        }
+      }
+      return;
+    }
+    const project = buildProjectMeta(repoPath);
+    const lookup = BacklogService.getTask(project, taskId);
+    const task = lookup.task;
+    const claimedBy = typeof task?.claimedBy === "string" ? task.claimedBy : null;
+    const evidence = getTaskEvidence(repoPath, task.code || task.id || taskId, claimedBy);
+    const health = await collectHealthSummary(repoPath);
+    const acList = task.acceptanceCriteriaList || task.acceptanceCriteria || [];
+    const payload = {
+      ok: true,
+      mode: "task",
+      task: {
+        id: task.code || task.id,
+        title: task.title,
+        status: task.status,
+        priority: task.priority,
+        claimedBy,
+        acDone: acList.filter((a) => a.checked).length,
+        acTotal: acList.length,
+        acceptanceCriteria: acList
+      },
+      evidence,
+      health
+    };
+    if (asJson) {
+      console.log(JSON.stringify(payload, null, 2));
+    } else {
+      console.log(`  Evidence [${payload.task.id}] (${payload.task.status}) - ${payload.task.title}`);
+      console.log(`  Branch: ${evidence.git.branch || "n/a"} | Files: ${evidence.git.totalFiles} (+${evidence.git.insertions}/-${evidence.git.deletions})`);
+      console.log(`  ACs: ${payload.task.acDone}/${payload.task.acTotal} | Cached gates: ${Object.keys(evidence.gates || {}).length}`);
+      if (health) {
+        console.log(`  Health score: ${health.score}/100`);
+      }
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    emitError(message);
+  }
+}
+
 // scripts/gripm-cli.ts
 var __filename5 = fileURLToPath4(import.meta.url);
-var __dirname4 = path20.dirname(__filename5);
-var ROOT_DIR = path20.resolve(__dirname4, "..");
+var __dirname4 = path26.dirname(__filename5);
+var ROOT_DIR = path26.resolve(__dirname4, "..");
 function getRegistry() {
   const reg = loadRegistryFile(ROOT_DIR);
   if (!reg || !Array.isArray(reg.projects)) {
@@ -5872,7 +7716,7 @@ function getProject(projectId) {
     if (found) return found;
   }
   const cwd = process.cwd();
-  const matched = registry.projects.find((p) => p.repoPath && path20.normalize(p.repoPath) === path20.normalize(cwd));
+  const matched = registry.projects.find((p) => p.repoPath && path26.normalize(p.repoPath) === path26.normalize(cwd));
   if (matched) {
     const identity = resolveProjectIdentity(matched.repoPath || cwd);
     return {
@@ -5882,8 +7726,8 @@ function getProject(projectId) {
       codePrefix: identity.codePrefix || matched.codePrefix
     };
   }
-  const hasMdBacklog = fs18.existsSync(path20.join(cwd, "backlog/tasks"));
-  const hasJsonBacklog = fs18.existsSync(path20.join(cwd, ".gripm/backlog.json"));
+  const hasMdBacklog = fs24.existsSync(path26.join(cwd, "backlog/tasks"));
+  const hasJsonBacklog = fs24.existsSync(path26.join(cwd, ".gripm/backlog.json"));
   if (hasMdBacklog || hasJsonBacklog) {
     const identity = resolveProjectIdentity(cwd);
     return {
@@ -5919,7 +7763,7 @@ function loadTasks(project, options = {}) {
           if (tabIdx === -1) continue;
           const meta = chunk.slice(0, tabIdx).trim().split(/\s+/);
           const relPath = chunk.slice(tabIdx + 1);
-          entries.push({ sha: meta[1], relPath, file: path20.basename(relPath) });
+          entries.push({ sha: meta[1], relPath, file: path26.basename(relPath) });
         }
         entries.sort((a, b) => a.file.localeCompare(b.file, void 0, { numeric: true }));
         const res = spawnSync2("git", ["cat-file", "--batch"], {
@@ -6006,6 +7850,22 @@ ${c4.bold("Filters:")}
 }
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "next") {
+    runNextCommand(args.slice(1));
+    return;
+  }
+  if (args[0] === "task") {
+    runTaskCommand(args.slice(1));
+    return;
+  }
+  if (args[0] === "evidence") {
+    await runEvidenceCommand(args.slice(1));
+    return;
+  }
+  if (args[0] === "check") {
+    await runCheckCommand(args.slice(1));
+    return;
+  }
   if (args[0] === "archive") {
     runArchiveCommand(args.slice(1));
     return;
@@ -6056,12 +7916,12 @@ async function main() {
       description: t.description || "",
       acceptanceCriteria: t.acceptanceCriteria || []
     }));
-    const exportPath = path20.join(project.repoPath || process.cwd(), "BACKLOG.md");
+    const exportPath = path26.join(project.repoPath || process.cwd(), "BACKLOG.md");
     if (args.includes("--check")) {
       let existing = "";
       if (isStaged) {
         try {
-          existing = execFileSync("git", ["show", ":BACKLOG.md"], {
+          existing = execFileSync3("git", ["show", ":BACKLOG.md"], {
             cwd: project.repoPath || process.cwd(),
             encoding: "utf8",
             stdio: ["pipe", "pipe", "pipe"]
@@ -6071,7 +7931,7 @@ async function main() {
           process.exit(1);
         }
       } else {
-        existing = fs18.existsSync(exportPath) ? fs18.readFileSync(exportPath, "utf8") : "";
+        existing = fs24.existsSync(exportPath) ? fs24.readFileSync(exportPath, "utf8") : "";
       }
       const normalizeLf = (s) => s.replace(/\r\n/g, "\n").trim();
       const stripDateHeader = (s) => s.replace(/^> Consolidado generado el \d{4}-\d{2}-\d{2} por gripm( ⚡)?\n?/m, "");

@@ -62,11 +62,15 @@ export function printMainHelp() {
 
   Commands:
     gripm init [options]           Initialize Gripm Board (minimalist Kanban + MCP default)
+    gripm next [options]           Return highest-priority actionable tasks (--json)
+    gripm task <ID> [options]      Read or atomically update a task (gripm task update <ID>)
+    gripm evidence [<ID>|--diff]   Collect task or taskless diff evidence (--base <ref>, --json)
+    gripm check <ID> [options]     Run declarative executable AC checks (--json)
     gripm add "<title>" [options]  Quick task capture from the terminal without opening the browser
     gripm archive [options]        Archive closed tasks to backlog/archive/<version>/ (--release, --dismissed, --dry-run)
     gripm export [options]         Generate consolidated BACKLOG.md on demand (--out, --check)
     gripm audit [options]          Static code health, LOC budget, and quality audit
-    gripm mcp                      Start the stdio MCP server for AI agents
+    gripm mcp [options]            Start the stdio MCP server (slim 6-tool default; --tools full for 27 tools)
     gripm mcp --setup              Auto-configure gripm-mcp for Claude Code, Cursor, VS Code Copilot, Windsurf, OpenCode
     gripm playbook sync            Synchronize Gripm Playbook materials into the current project
     gripm import --file <path>     Import tasks from Jira, Linear, or CSV into the local backlog
@@ -109,6 +113,7 @@ export function printMcpHelp() {
     (.mcp.json, .cursor/mcp.json, .vscode/mcp.json, .windsurf/mcp.json, opencode.json).
 
   Options:
+    --tools <slim|full>            Tool surface: slim (default, 6 tools) or full (27 classic tools; also GRIPM_MCP_TOOLS=full)
     --setup                        Non-destructively configure gripm-mcp in project harness JSON files
     --harness <list>               Comma-separated harnesses (claude,cursor,copilot,windsurf,opencode,all)
     --all                          Configure all supported project-level harnesses

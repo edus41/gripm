@@ -174,11 +174,12 @@ await new Promise((resolve, reject) => {
       try {
         assert.ok(responses.get(1).result?.serverInfo?.name, 'initialize must return serverInfo');
         const tools = responses.get(2).result?.tools || [];
-        const modelTools = tools.filter((t) => {
-          const vis = t?._meta?.ui?.visibility;
-          return !Array.isArray(vis) || vis.includes('model');
-        });
-        assert.equal(modelTools.length, 22, `Expected 22 model-visible gripm_* tools (21 + gripm_archive_tasks), got ${modelTools.length}`);
+        const toolNames = tools.map((t) => t.name);
+        assert.deepEqual(
+          toolNames,
+          ['gripm_open_board', 'gripm_task', 'gripm_review', 'gripm_context', 'gripm_release', 'gripm_retro'],
+          `Expected 6 slim gripm_* tools by default, got: ${toolNames.join(', ')}`
+        );
         const tasksText = responses.get(3).result?.content?.[0]?.text || '';
         assert.ok(tasksText.includes('PLG-001'), `Expected PLG-001 in gripm_list_tasks output, got: ${tasksText}`);
         child.kill();
